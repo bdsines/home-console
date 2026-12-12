@@ -1,0 +1,128 @@
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::PathBuf;
+use tauri::{AppHandle, Manager};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSettings {
+    pub family_name: String,
+    pub city_name: String,
+    pub latitude: f64,
+    pub longitude: f64,
+    pub temp_unit: String, // "fahrenheit" | "celsius"
+    pub google_client_id: String,
+    pub google_client_secret: String,
+    pub enabled_calendar_ids: Vec<String>,
+    pub slideshow_interval_sec: u64,
+    pub idle_screensaver_min: u64,
+    pub night_dim_start: String, // "22:30"
+    pub night_dim_end: String,   // "06:30"
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            family_name: "Our Family".to_string(),
+            city_name: "Chicago, IL".to_string(),
+            latitude: 41.8781,
+            longitude: -87.6298,
+            temp_unit: "fahrenheit".to_string(),
+            google_client_id: String::new(),
+            google_client_secret: String::new(),
+            enabled_calendar_ids: Vec::new(),
+            slideshow_interval_sec: 15,
+            idle_screensaver_min: 5,
+            night_dim_start: "22:30".to_string(),
+            night_dim_end: "06:30".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct GoogleTokens {
+    pub access_token: String,
+    pub refresh_token: Option<String>,
+    pub expires_at: i64, // unix timestamp (seconds)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CachedPhoto {
+    pub id: String,
+    pub filename: String,
+    pub created_time: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+pub fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Failed to resolve app_data_dir: {e}"))?;
+    fs::create_dir_all(&dir).map_err(|e| format!("Failed to create data dir: {e}"))?;
+    Ok(dir)
+}
+
+pub fn photos_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = data_dir(app)?.join("photos");
+    fs::create_dir_all(&dir).map_err(|e| format!("Failed to create photos dir: {e}"))?;
+    Ok(dir)
+}
+
+pub fn load_settings(app: &AppHandle) -> Result<AppSettings, String> {
+    let path = data_dir(app)?.join("settings.json");
+    if !path.exists() {
+        return Ok(AppSettings::default());
+    }
+    let raw = fs::read_to_string(&path).map_err(|e| format!("Read settings failed: {e}"))?;
+    serde_json::from_str(&raw).map_err(|e| format!("Parse settings failed: {e}"))
+}
+
+pub fn save_settings(app: &AppHandle, settings: &AppSettings) -> Result<(), String> {
+    let path = data_dir(app)?.join("settings.json");
+    let raw = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    fs::write(path, raw).map_err(|e| format!("Write settings failed: {e}"))
+}
+
+pub fn load_tokens(app: &AppHandle) -> Result<Option<GoogleTokens>, String> {
+    let path = data_dir(app)?.join("google_tokens.json");
+    if !path.exists() {
+        return Ok(None);
+    }
+    let raw = fs::read_to_string(&path).map_err(|e| format!("Read tokens failed: {e}"))?;
+    let tokens: GoogleTokens =
+        serde_json::from_str(&raw).map_err(|e| format!("Parse tokens failed: {e}"))?;
+    Ok(Some(tokens))
+}
+
+pub fn save_tokens(app: &AppHandle, tokens: &GoogleTokens) -> Result<(), String> {
+    let path = data_dir(app)?.join("google_tokens.json");
+    let raw = serde_json::to_string_pretty(tokens).map_err(|e| e.to_string())?;
+    fs::write(path, raw).map_err(|e| format!("Write tokens failed: {e}"))
+}
+
+pub fn clear_tokens(app: &AppHandle) -> Result<(), String> {
+    let path = data_dir(app)?.join("google_tokens.json");
+    if path.exists() {
+        fs::remove_file(path).map_err(|e| format!("Remove tokens failed: {e}"))?;
+    }
+    Ok(())
+}
+
+pub fn load_photos_manifest(app: &AppHandle) -> Result<Vec<CachedPhoto>, String> {
+    let path = data_dir(app)?.join("photos.json");
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let raw = fs::read_to_string(&path).map_err(|e| format!("Read photos manifest failed: {e}"))?;
+    serde_json::from_str(&raw).map_err(|e| format!("Parse photos manifest failed: {e}"))
+}
+
+pub fn save_photos_manifest(app: &AppHandle, photos: &[CachedPhoto]) -> Result<(), String> {
+    let path = data_dir(app)?.join("photos.json");
+    let raw = serde_json::to_string_pretty(photos).map_err(|e| e.to_string())?;
+    fs::write(path, raw).map_err(|e| format!("Write photos manifest failed: {e}"))
+}

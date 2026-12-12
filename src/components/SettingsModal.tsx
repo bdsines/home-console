@@ -1,0 +1,440 @@
+import { useEffect, useState } from "react";
+import { Check, LogOut, Search, Trash2, X } from "lucide-react";
+import { api } from "../api";
+import type { AppSettings, AuthStatus, CalendarInfo, CitySearchResult } from "../types";
+
+interface Props {
+  settings: AppSettings;
+  authStatus: AuthStatus;
+  photoCount: number;
+  onClose: () => void;
+  onSaved: (settings: AppSettings) => void;
+  onAuthChanged: () => void;
+  onOpenPhotoPicker: () => void;
+  onPhotosCleared: () => void;
+}
+
+export function SettingsModal({
+  settings,
+  authStatus,
+  photoCount,
+  onClose,
+  onSaved,
+  onAuthChanged,
+  onOpenPhotoPicker,
+  onPhotosCleared,
+}: Props) {
+  const [draft, setDraft] = useState<AppSettings>(settings);
+  const [tab, setTab] = useState<"google" | "weather" | "display">("google");
+  const [calendars, setCalendars] = useState<CalendarInfo[]>([]);
+  const [oauthMessage, setOauthMessage] = useState<string | null>(null);
+  const [manualCode, setManualCode] = useState("");
+  const [cityQuery, setCityQuery] = useState("");
+  const [cityResults, setCityResults] = useState<CitySearchResult[]>([]);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (authStatus.connected) {
+      api
+        .listGoogleCalendars()
+        .then(setCalendars)
+        .catch(() => {});
+    }
+  }, [authStatus.connected]);
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const saved = await api.updateSettings(draft);
+      onSaved(saved);
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleStartOAuth = async () => {
+    setOauthMessage(null);
+    try {
+      // Save client ID / secret first so Rust reads the latest values
+      await api.updateSettings(draft);
+      const res = await api.startGoogleOAuth();
+      await api.openExternalUrl(res.authUrl);
+      setOauthMessage(
+        "Opened Google Sign-In. After approving, return here (or paste the redirected localhost URL below if Safari didn't auto-complete)."
+      );
+      // Poll briefly for automatic loopback completion
+      const poll = window.setInterval(async () => {
+        const st = await api.getGoogleAuthStatus();
+        if (st.connected) {
+          window.clearInterval(poll);
+          setOauthMessage("Connected to Google!");
+          onAuthChanged();
+        }
+      }, 2000);
+      window.setTimeout(() => window.clearInterval(poll), 120000);
+    } catch (e) {
+      setOauthMessage(String(e));
+    }
+  };
+
+  const handleManualComplete = async () => {
+    if (!manualCode.trim()) return;
+    try {
+      await api.completeGoogleOAuthManual(manualCode.trim());
+      setManualCode("");
+      setOauthMessage("Connected to Google!");
+      onAuthChanged();
+    } catch (e) {
+      setOauthMessage(String(e));
+    }
+  };
+
+  const handleDisconnect = async () => {
+    await api.disconnectGoogle();
+    setCalendars([]);
+    onAuthChanged();
+  };
+
+  const toggleCalendar = (id: string) => {
+    setDraft((prev) => {
+      const exists = prev.enabledCalendarIds.includes(id);
+      const next = exists
+        ? prev.enabledCalendarIds.filter((x) => x !== id)
+        : [...prev.enabledCalendarIds, id];
+      return { ...prev, enabledCalendarIds: next };
+    });
+  };
+
+  const handleSearchCity = async () => {
+    if (cityQuery.trim().length < 2) return;
+    const res = await api.searchCities(cityQuery);
+    setCityResults(res);
+  };
+
+  const handleClearPhotos = async () => {
+    await api.clearCachedPhotos();
+    onPhotosCleared();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-5"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl max-h-[88vh] flex flex-col bg-slate-900 border border-slate-700/80 rounded-3xl overflow-hidden shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800">
+          <h2 className="text-xl font-bold text-slate-100">FridgeDash Settings</h2>
+          <button
+            onClick={onClose}
+            className="p-2.5 rounded-2xl bg-slate-800 text-slate-300 hover:bg-slate-700"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="flex gap-2 px-6 pt-4">
+          {(["google", "weather", "display"] as const).map((t) => (
+            <button
+              key={t}
+              onClick={() => setTab(t)}
+              className={`px-4 py-2.5 rounded-2xl text-sm font-semibold capitalize transition ${
+                tab === t
+                  ? "bg-sky-500 text-slate-950"
+                  : "bg-slate-800/80 text-slate-300 hover:bg-slate-800"
+              }`}
+            >
+              {t === "google" ? "Google & Photos" : t}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+          {tab === "google" && (
+            <>
+              <div className="space-y-3">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Google OAuth Client ID (Desktop App)
+                </label>
+                <input
+                  type="text"
+                  value={draft.googleClientId}
+                  onChange={(e) => setDraft({ ...draft, googleClientId: e.target.value })}
+                  placeholder="xxxx.apps.googleusercontent.com"
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-slate-100 text-sm focus:outline-none focus:border-sky-500"
+                />
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Google OAuth Client Secret (if required by your Desktop client)
+                </label>
+                <input
+                  type="password"
+                  value={draft.googleClientSecret}
+                  onChange={(e) => setDraft({ ...draft, googleClientSecret: e.target.value })}
+                  placeholder="GOCSPX-..."
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-slate-100 text-sm focus:outline-none focus:border-sky-500"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                {!authStatus.connected ? (
+                  <button
+                    onClick={handleStartOAuth}
+                    className="px-5 py-3 rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm transition"
+                  >
+                    Sign in with Google
+                  </button>
+                ) : (
+                  <>
+                    <span className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-500/15 text-emerald-300 text-sm font-medium border border-emerald-500/30">
+                      <Check className="w-4 h-4" /> Connected to Google
+                    </span>
+                    <button
+                      onClick={onOpenPhotoPicker}
+                      className="px-4 py-2.5 rounded-2xl bg-amber-400 text-slate-950 font-semibold text-sm"
+                    >
+                      + Pick Google Photos ({photoCount} cached)
+                    </button>
+                    {photoCount > 0 && (
+                      <button
+                        onClick={handleClearPhotos}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-slate-800 text-rose-300 text-sm"
+                      >
+                        <Trash2 className="w-4 h-4" /> Clear Photos
+                      </button>
+                    )}
+                    <button
+                      onClick={handleDisconnect}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-slate-800 text-slate-300 text-sm"
+                    >
+                      <LogOut className="w-4 h-4" /> Sign out
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {oauthMessage && (
+                <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 text-xs text-slate-300 space-y-2">
+                  <p>{oauthMessage}</p>
+                  {!authStatus.connected && (
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={manualCode}
+                        onChange={(e) => setManualCode(e.target.value)}
+                        placeholder="Paste redirected URL or code here (fallback)"
+                        className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-100 text-xs"
+                      />
+                      <button
+                        onClick={handleManualComplete}
+                        className="px-3.5 py-2 rounded-xl bg-sky-500 text-slate-950 font-semibold text-xs"
+                      >
+                        Complete
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {calendars.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-slate-800">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Visible Family Calendars (leave all unchecked to show all)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {calendars.map((c) => {
+                      const active = draft.enabledCalendarIds.includes(c.id);
+                      return (
+                        <button
+                          key={c.id}
+                          onClick={() => toggleCalendar(c.id)}
+                          className={`flex items-center gap-2.5 p-3 rounded-2xl border text-left text-sm transition ${
+                            active
+                              ? "bg-slate-800 border-sky-500/60 text-slate-100"
+                              : "bg-slate-950/60 border-slate-800 text-slate-400"
+                          }`}
+                        >
+                          <span
+                            className="w-3.5 h-3.5 rounded-full shrink-0"
+                            style={{ backgroundColor: c.backgroundColor }}
+                          />
+                          <span className="truncate flex-1">{c.summary}</span>
+                          {active && <Check className="w-4 h-4 text-sky-400 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {tab === "weather" && (
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                  Current Location: <span className="text-slate-100">{draft.cityName}</span>
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={cityQuery}
+                    onChange={(e) => setCityQuery(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && handleSearchCity()}
+                    placeholder="Search city (e.g., Austin, Chicago, Seattle)"
+                    className="flex-1 px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-slate-100 text-sm"
+                  />
+                  <button
+                    onClick={handleSearchCity}
+                    className="px-4 py-3 rounded-2xl bg-sky-500 text-slate-950 font-semibold text-sm inline-flex items-center gap-1.5"
+                  >
+                    <Search className="w-4 h-4" /> Search
+                  </button>
+                </div>
+              </div>
+
+              {cityResults.length > 0 && (
+                <div className="space-y-1.5">
+                  {cityResults.map((c) => {
+                    const label = [c.name, c.admin1, c.country].filter(Boolean).join(", ");
+                    return (
+                      <button
+                        key={`${c.latitude}-${c.longitude}`}
+                        onClick={() => {
+                          setDraft({
+                            ...draft,
+                            cityName: [c.name, c.admin1].filter(Boolean).join(", "),
+                            latitude: c.latitude,
+                            longitude: c.longitude,
+                          });
+                          setCityResults([]);
+                          setCityQuery("");
+                        }}
+                        className="w-full text-left px-4 py-3 rounded-2xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-sm text-slate-200"
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                  Temperature Units
+                </label>
+                <div className="flex gap-2">
+                  {(["fahrenheit", "celsius"] as const).map((u) => (
+                    <button
+                      key={u}
+                      onClick={() => setDraft({ ...draft, tempUnit: u })}
+                      className={`px-5 py-3 rounded-2xl text-sm font-semibold ${
+                        draft.tempUnit === u
+                          ? "bg-sky-500 text-slate-950"
+                          : "bg-slate-950 text-slate-300 border border-slate-800"
+                      }`}
+                    >
+                      {u === "fahrenheit" ? "Fahrenheit (°F)" : "Celsius (°C)"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === "display" && (
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Family Name (Header)
+                </label>
+                <input
+                  type="text"
+                  value={draft.familyName}
+                  onChange={(e) => setDraft({ ...draft, familyName: e.target.value })}
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-slate-100 text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                    Photo Interval (seconds)
+                  </label>
+                  <input
+                    type="number"
+                    min={5}
+                    max={300}
+                    value={draft.slideshowIntervalSec}
+                    onChange={(e) =>
+                      setDraft({ ...draft, slideshowIntervalSec: Number(e.target.value) || 15 })
+                    }
+                    className="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-slate-100 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                    Idle Photo Screensaver (min, 0 = off)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={60}
+                    value={draft.idleScreensaverMin}
+                    onChange={(e) =>
+                      setDraft({ ...draft, idleScreensaverMin: Number(e.target.value) || 0 })
+                    }
+                    className="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-slate-100 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                    Night Dim Start (24h)
+                  </label>
+                  <input
+                    type="time"
+                    value={draft.nightDimStart}
+                    onChange={(e) => setDraft({ ...draft, nightDimStart: e.target.value })}
+                    className="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-slate-100 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                    Night Dim End (24h)
+                  </label>
+                  <input
+                    type="time"
+                    value={draft.nightDimEnd}
+                    onChange={(e) => setDraft({ ...draft, nightDimEnd: e.target.value })}
+                    className="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-slate-100 text-sm"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-slate-800 bg-slate-950/50">
+          <button
+            onClick={onClose}
+            className="px-5 py-3 rounded-2xl bg-slate-800 text-slate-200 font-medium text-sm"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={handleSave}
+            disabled={saving}
+            className="px-6 py-3 rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm disabled:opacity-50"
+          >
+            {saving ? "Saving…" : "Save Settings"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
