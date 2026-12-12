@@ -38,32 +38,21 @@ jobs:
       - name: Initialize Tauri iOS project
         run: npx tauri ios init --ci
 
-      - name: Build unsigned iPadOS .app via xcodebuild
-        working-directory: src-tauri/gen/apple
-        run: |
-          PROJECT=$(ls -d *.xcodeproj | head -n 1)
-          SCHEME=$(xcodebuild -list -project "$PROJECT" | awk '/Schemes:/{flag=1;next} flag && NF{print $1; exit}')
-          echo "Building project=$PROJECT scheme=$SCHEME"
-          xcodebuild \
-            -project "$PROJECT" \
-            -scheme "$SCHEME" \
-            -configuration release \
-            -sdk iphoneos \
-            -arch arm64 \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            build
+      - name: Build unsigned iPadOS archive via Tauri CLI
+        run: npx tauri ios build --target aarch64 --ci --no-sign --archive-only
 
       - name: Package unsigned .ipa for TrollStore
-        working-directory: src-tauri/gen/apple
         run: |
-          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          APP_PATH=$(find src-tauri/gen/apple -name "*.app" -type d | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "Could not find built .app bundle under src-tauri/gen/apple"
+            find src-tauri/gen/apple -maxdepth 5
+            exit 1
+          fi
           echo "Packaging $APP_PATH"
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
-          zip -r -q ../../../FridgeDash-iPad-unsigned.ipa Payload
+          zip -r -q FridgeDash-iPad-unsigned.ipa Payload
 
       - name: Upload FridgeDash-iPad-unsigned.ipa artifact
         uses: actions/upload-artifact@v4
