@@ -39,6 +39,7 @@ export function SettingsModal({
   const [newChoreRoutine, setNewChoreRoutine] = useState("Morning");
   const [newChoreStars, setNewChoreStars] = useState(1);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     if (authStatus.connected) {
@@ -51,10 +52,17 @@ export function SettingsModal({
 
   const handleSave = async () => {
     setSaving(true);
+    setSaveError(null);
+    const normalized: AppSettings = {
+      ...draft,
+      photoFrameWidthPct: Math.round(Math.min(75, Math.max(30, draft.photoFrameWidthPct ?? 66))),
+    };
     try {
-      const saved = await api.updateSettings(draft);
+      const saved = await api.updateSettings(normalized);
       onSaved(saved);
       onClose();
+    } catch (e) {
+      setSaveError(String(e));
     } finally {
       setSaving(false);
     }
@@ -633,20 +641,23 @@ export function SettingsModal({
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-slate-800 bg-slate-950/50">
-          <button
-            onClick={onClose}
-            className="px-5 py-3 rounded-2xl bg-slate-800 text-slate-200 font-medium text-sm"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleSave}
-            disabled={saving}
-            className="px-6 py-3 rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm disabled:opacity-50"
-          >
-            {saving ? "Saving…" : "Save Settings"}
-          </button>
+        <div className="flex items-center justify-between gap-3 px-6 py-4 border-t border-slate-800 bg-slate-950/50">
+          <div className="text-xs text-rose-300 truncate">{saveError ?? ""}</div>
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              onClick={onClose}
+              className="px-5 py-3 rounded-2xl bg-slate-800 text-slate-200 font-medium text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleSave}
+              disabled={saving}
+              className="px-6 py-3 rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm disabled:opacity-50"
+            >
+              {saving ? "Saving…" : "Save Settings"}
+            </button>
+          </div>
         </div>
       </div>
     </div>

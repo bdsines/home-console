@@ -396,12 +396,14 @@ export function App() {
         </div>
       </header>
 
-      {/* Main 2-Column Kitchen Grid (default 1/3 Tabbed Widgets · 2/3 Photos + Weather) */}
-      <main className="flex-1 min-h-0 flex flex-col md:flex-row gap-4">
-        <div
-          className="min-h-0 h-full min-w-0 flex flex-col gap-2.5"
-          style={{ flex: `${100 - photoPct} 1 0%` }}
-        >
+      {/* Main 2-Column Kitchen Grid (default 1/3 Tabbed Widgets · 2/3 Photos + Compact Weather) */}
+      <main
+        className="flex-1 min-h-0 grid gap-4"
+        style={{
+          gridTemplateColumns: `minmax(0, ${100 - photoPct}fr) minmax(0, ${photoPct}fr)`,
+        }}
+      >
+        <div className="min-h-0 h-full min-w-0 flex flex-col gap-2.5">
           {/* Compact 3-widget switcher */}
           <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-slate-900/80 border border-slate-800/80 shrink-0">
             <button
@@ -471,10 +473,7 @@ export function App() {
           </div>
         </div>
 
-        <div
-          className="min-h-0 h-full min-w-0 flex flex-col gap-4"
-          style={{ flex: `${photoPct} 1 0%` }}
-        >
+        <div className="min-h-0 h-full min-w-0 flex flex-col gap-2.5">
           <PhotoFrame
             photos={photos}
             intervalSec={settings.slideshowIntervalSec}
