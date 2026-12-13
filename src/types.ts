@@ -63,6 +63,7 @@ export interface AssistantAction {
 export interface AssistantReply {
   reply: string;
   actions: AssistantAction[];
+  audioDataUrl?: string | null;
 }
 
 export interface AppSettings {

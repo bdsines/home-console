@@ -39,16 +39,17 @@ const SUGGESTIONS = [
   "Quick 20-min family dinner idea",
 ];
 
-function speakText(text: string) {
+function speakFallback(text: string) {
   try {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
-    utter.rate = 1.02;
+    utter.rate = 1.0;
     utter.pitch = 1.0;
     const voices = window.speechSynthesis.getVoices();
     const preferred =
-      voices.find((v) => v.lang.startsWith("en") && /samantha|ava|allison|google/i.test(v.name)) ||
+      voices.find((v) => v.lang.startsWith("en") && /premium|enhanced|siri|zoe|ava|daniel/i.test(v.name)) ||
+      voices.find((v) => v.lang.startsWith("en") && /samantha|allison|google/i.test(v.name)) ||
       voices.find((v) => v.lang.startsWith("en"));
     if (preferred) utter.voice = preferred;
     window.speechSynthesis.speak(utter);
@@ -130,10 +131,41 @@ export function AssistantDrawer({
   const streamRef = useRef<MediaStream | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const speechRecRef = useRef<any>(null);
+  const speechSilenceTimerRef = useRef<number | null>(null);
   const wavCtxRef = useRef<AudioContext | null>(null);
   const wavChunksRef = useRef<Float32Array[]>([]);
+  const vadCtxRef = useRef<AudioContext | null>(null);
+  const vadTimerRef = useRef<number | null>(null);
+  const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const autoHandledRef = useRef(false);
+
+  const stopPlayback = () => {
+    try {
+      window.speechSynthesis?.cancel();
+      if (audioPlayerRef.current) {
+        audioPlayerRef.current.pause();
+        audioPlayerRef.current = null;
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const clearVad = () => {
+    if (vadTimerRef.current) {
+      window.clearInterval(vadTimerRef.current);
+      vadTimerRef.current = null;
+    }
+    if (speechSilenceTimerRef.current) {
+      window.clearTimeout(speechSilenceTimerRef.current);
+      speechSilenceTimerRef.current = null;
+    }
+    if (vadCtxRef.current) {
+      void vadCtxRef.current.close().catch(() => {});
+      vadCtxRef.current = null;
+    }
+  };
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -141,8 +173,9 @@ export function AssistantDrawer({
 
   useEffect(() => {
     return () => {
+      stopPlayback();
+      clearVad();
       try {
-        window.speechSynthesis?.cancel();
         speechRecRef.current?.stop();
       } catch {
         // ignore
@@ -151,6 +184,23 @@ export function AssistantDrawer({
       void wavCtxRef.current?.close();
     };
   }, []);
+
+  const playReplyAudio = (replyText: string, audioDataUrl?: string | null) => {
+    if (muted || !replyText) return;
+    stopPlayback();
+    if (audioDataUrl) {
+      try {
+        const audio = new Audio(audioDataUrl);
+        audioPlayerRef.current = audio;
+        audio.onerror = () => speakFallback(replyText);
+        void audio.play().catch(() => speakFallback(replyText));
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    speakFallback(replyText);
+  };
 
   const sendToGemini = async (opts: {
     prompt?: string;
@@ -171,6 +221,7 @@ export function AssistantDrawer({
         audioBase64: opts.audioBase64,
         audioMime: opts.audioMime,
         contextSummary,
+        wantVoice: !muted,
       });
 
       const actionNotes =
@@ -186,9 +237,7 @@ export function AssistantDrawer({
         },
       ]);
 
-      if (!muted && res.reply) {
-        speakText(res.reply);
-      }
+      playReplyAudio(res.reply, res.audioDataUrl);
     } catch (e) {
       setMessages((prev) => [
         ...prev,
@@ -210,151 +259,53 @@ export function AssistantDrawer({
     await sendToGemini({ prompt: text, userBubbleText: text });
   };
 
-  const startVoice = async () => {
-    if (busy) return;
-    setVoiceStatus(null);
+  // Automatic silence detector (VAD): stops recording ~1.4s after user finishes speaking
+  const attachSilenceAutoStop = (stream: MediaStream, onDone: () => void) => {
+    clearVad();
     try {
-      window.speechSynthesis?.cancel();
-    } catch {
-      // ignore
-    }
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      vadCtxRef.current = ctx;
+      const src = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      src.connect(analyser);
 
-    // 1. Try native Web Speech API first (fast, live transcript, works in Safari & WKWebView)
-    const SpeechRec =
-      (
-        window as unknown as {
-          SpeechRecognition?: new () => unknown;
-          webkitSpeechRecognition?: new () => unknown;
+      const data = new Float32Array(analyser.fftSize);
+      const startedAt = Date.now();
+      let hasSpoken = false;
+      let lastSpeechAt = Date.now();
+
+      vadTimerRef.current = window.setInterval(() => {
+        analyser.getFloatTimeDomainData(data);
+        let sumSq = 0;
+        for (let i = 0; i < data.length; i++) sumSq += data[i] * data[i];
+        const rms = Math.sqrt(sumSq / data.length);
+        const nowTs = Date.now();
+
+        if (rms > 0.018) {
+          hasSpoken = true;
+          lastSpeechAt = nowTs;
         }
-      ).SpeechRecognition ||
-      (window as unknown as { webkitSpeechRecognition?: new () => unknown })
-        .webkitSpeechRecognition;
 
-    if (SpeechRec) {
-      try {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const rec: any = new SpeechRec();
-        rec.continuous = false;
-        rec.interimResults = true;
-        rec.lang = "en-US";
-        let finalTranscript = "";
-        rec.onstart = () => {
-          setRecording(true);
-          setVoiceStatus("Listening… speak now");
-        };
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        rec.onresult = (event: any) => {
-          let interim = "";
-          for (let i = event.resultIndex; i < event.results.length; i++) {
-            const t = event.results[i][0]?.transcript || "";
-            if (event.results[i].isFinal) finalTranscript += t;
-            else interim += t;
-          }
-          const preview = (finalTranscript + interim).trim();
-          if (preview) setVoiceStatus(`"${preview}"`);
-        };
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        rec.onerror = (ev: any) => {
-          setRecording(false);
-          speechRecRef.current = null;
-          setVoiceStatus(`Speech error (${ev?.error || "unavailable"}). Try typing below.`);
-        };
-        rec.onend = () => {
-          setRecording(false);
-          speechRecRef.current = null;
-          const spoken = finalTranscript.trim();
-          if (spoken) {
-            void sendToGemini({ prompt: spoken, userBubbleText: `🎤 ${spoken}` });
-          } else {
-            setVoiceStatus("Didn't hear anything — tap the mic to try again.");
-          }
-        };
-        speechRecRef.current = rec;
-        rec.start();
-        return;
-      } catch {
-        // Fall through to MediaRecorder / WebAudio
-      }
+        // Auto-stop 1.4s after speech pauses, or after 6s of total silence
+        if (hasSpoken && nowTs - lastSpeechAt >= 1400) {
+          clearVad();
+          onDone();
+        } else if (!hasSpoken && nowTs - startedAt >= 6000) {
+          clearVad();
+          onDone();
+        }
+      }, 120);
+    } catch {
+      // If AnalyserNode fails, manual Stop still works
     }
-
-    // 2. Fallback: MediaRecorder -> direct audio to Gemini 2.5 Flash
-    if (navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined") {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        streamRef.current = stream;
-        const mimeType = MediaRecorder.isTypeSupported("audio/mp4")
-          ? "audio/mp4"
-          : MediaRecorder.isTypeSupported("audio/webm")
-          ? "audio/webm"
-          : "";
-        const recorder = mimeType
-          ? new MediaRecorder(stream, { mimeType })
-          : new MediaRecorder(stream);
-        chunksRef.current = [];
-        recorder.ondataavailable = (ev) => {
-          if (ev.data.size > 0) chunksRef.current.push(ev.data);
-        };
-        recorder.onstop = async () => {
-          stream.getTracks().forEach((t) => t.stop());
-          streamRef.current = null;
-          const actualMime = recorder.mimeType || mimeType || "audio/mp4";
-          const blob = new Blob(chunksRef.current, { type: actualMime });
-          if (blob.size < 400) {
-            setVoiceStatus("Recording was too short — tap the mic and speak.");
-            return;
-          }
-          const b64 = await blobToBase64(blob);
-          await sendToGemini({
-            audioBase64: b64,
-            audioMime: actualMime.split(";")[0],
-            userBubbleText: "🎤 Voice request",
-          });
-        };
-        recorderRef.current = recorder;
-        recorder.start();
-        setRecording(true);
-        setVoiceStatus("Listening… tap Stop when finished");
-        return;
-      } catch (err) {
-        setVoiceStatus(`Mic permission needed (${String(err)}).`);
-        return;
-      }
-    }
-
-    // 3. Fallback: Web Audio API WAV recorder (works when MediaRecorder is missing in WKWebView)
-    if (navigator.mediaDevices?.getUserMedia) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        streamRef.current = stream;
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        const ctx = new AudioCtx();
-        wavCtxRef.current = ctx;
-        wavChunksRef.current = [];
-        const src = ctx.createMediaStreamSource(stream);
-        const proc = ctx.createScriptProcessor(4096, 1, 1);
-        proc.onaudioprocess = (e) => {
-          const data = e.inputBuffer.getChannelData(0);
-          wavChunksRef.current.push(new Float32Array(data));
-        };
-        src.connect(proc);
-        proc.connect(ctx.destination);
-        setRecording(true);
-        setVoiceStatus("Listening… tap Stop when finished");
-        return;
-      } catch (err) {
-        setVoiceStatus(`Mic unavailable (${String(err)}).`);
-        return;
-      }
-    }
-
-    setVoiceStatus(
-      "Microphone API is blocked in this WebView — check macOS System Settings › Privacy › Microphone, or type below."
-    );
   };
 
   const stopVoice = async () => {
+    clearVad();
     setRecording(false);
     setVoiceStatus("Processing voice…");
 
@@ -381,7 +332,7 @@ export function AssistantDrawer({
       const wavBlob = encodeWavBlob(wavChunksRef.current, sampleRate);
       wavChunksRef.current = [];
       if (wavBlob.size < 1000) {
-        setVoiceStatus("Recording was too short — tap the mic and speak.");
+        setVoiceStatus("Didn't hear anything — tap the mic and speak.");
         return;
       }
       const b64 = await blobToBase64(wavBlob);
@@ -391,6 +342,173 @@ export function AssistantDrawer({
         userBubbleText: "🎤 Voice request",
       });
     }
+  };
+
+  const startVoice = async () => {
+    if (busy) return;
+    setVoiceStatus(null);
+    stopPlayback();
+
+    // 1. Try native Web Speech API first (fast, live transcript, auto-submits after 1.4s pause)
+    const SpeechRec =
+      (
+        window as unknown as {
+          SpeechRecognition?: new () => unknown;
+          webkitSpeechRecognition?: new () => unknown;
+        }
+      ).SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => unknown })
+        .webkitSpeechRecognition;
+
+    if (SpeechRec) {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const rec: any = new SpeechRec();
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.lang = "en-US";
+        let finalTranscript = "";
+        let latestTranscript = "";
+        let submitted = false;
+
+        const finishSpeech = () => {
+          if (submitted) return;
+          submitted = true;
+          clearVad();
+          setRecording(false);
+          try {
+            rec.stop();
+          } catch {
+            // ignore
+          }
+          speechRecRef.current = null;
+          const spoken = (finalTranscript || latestTranscript).trim();
+          if (spoken) {
+            void sendToGemini({ prompt: spoken, userBubbleText: `🎤 ${spoken}` });
+          } else {
+            setVoiceStatus("Didn't hear anything — tap the mic to try again.");
+          }
+        };
+
+        rec.onstart = () => {
+          setRecording(true);
+          setVoiceStatus("Listening… just speak, I'll reply when you pause");
+          speechSilenceTimerRef.current = window.setTimeout(finishSpeech, 6500);
+        };
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        rec.onresult = (event: any) => {
+          let interim = "";
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const t = event.results[i][0]?.transcript || "";
+            if (event.results[i].isFinal) finalTranscript += `${t} `;
+            else interim += t;
+          }
+          latestTranscript = (finalTranscript + interim).trim();
+          if (latestTranscript) {
+            setVoiceStatus(`"${latestTranscript}"`);
+            if (speechSilenceTimerRef.current) {
+              window.clearTimeout(speechSilenceTimerRef.current);
+            }
+            speechSilenceTimerRef.current = window.setTimeout(finishSpeech, 1400);
+          }
+        };
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        rec.onerror = (ev: any) => {
+          if (submitted) return;
+          clearVad();
+          setRecording(false);
+          speechRecRef.current = null;
+          setVoiceStatus(`Speech error (${ev?.error || "unavailable"}). Try typing below.`);
+        };
+        rec.onend = () => {
+          if (!submitted) finishSpeech();
+        };
+        speechRecRef.current = rec;
+        rec.start();
+        return;
+      } catch {
+        // Fall through to MediaRecorder / WebAudio
+      }
+    }
+
+    // 2. Fallback: MediaRecorder with automatic silence detection -> Gemini 2.5 Flash
+    if (navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined") {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        streamRef.current = stream;
+        const mimeType = MediaRecorder.isTypeSupported("audio/mp4")
+          ? "audio/mp4"
+          : MediaRecorder.isTypeSupported("audio/webm")
+          ? "audio/webm"
+          : "";
+        const recorder = mimeType
+          ? new MediaRecorder(stream, { mimeType })
+          : new MediaRecorder(stream);
+        chunksRef.current = [];
+        recorder.ondataavailable = (ev) => {
+          if (ev.data.size > 0) chunksRef.current.push(ev.data);
+        };
+        recorder.onstop = async () => {
+          clearVad();
+          stream.getTracks().forEach((t) => t.stop());
+          streamRef.current = null;
+          const actualMime = recorder.mimeType || mimeType || "audio/mp4";
+          const blob = new Blob(chunksRef.current, { type: actualMime });
+          if (blob.size < 400) {
+            setVoiceStatus("Didn't hear anything — tap the mic and speak.");
+            return;
+          }
+          const b64 = await blobToBase64(blob);
+          await sendToGemini({
+            audioBase64: b64,
+            audioMime: actualMime.split(";")[0],
+            userBubbleText: "🎤 Voice request",
+          });
+        };
+        recorderRef.current = recorder;
+        recorder.start();
+        setRecording(true);
+        setVoiceStatus("Listening… just speak, I'll reply when you pause");
+        attachSilenceAutoStop(stream, () => void stopVoice());
+        return;
+      } catch (err) {
+        setVoiceStatus(`Mic permission needed (${String(err)}).`);
+        return;
+      }
+    }
+
+    // 3. Fallback: Web Audio API WAV recorder with automatic silence detection
+    if (navigator.mediaDevices?.getUserMedia) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        streamRef.current = stream;
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const ctx = new AudioCtx();
+        wavCtxRef.current = ctx;
+        wavChunksRef.current = [];
+        const src = ctx.createMediaStreamSource(stream);
+        const proc = ctx.createScriptProcessor(4096, 1, 1);
+        proc.onaudioprocess = (e) => {
+          const data = e.inputBuffer.getChannelData(0);
+          wavChunksRef.current.push(new Float32Array(data));
+        };
+        src.connect(proc);
+        proc.connect(ctx.destination);
+        setRecording(true);
+        setVoiceStatus("Listening… just speak, I'll reply when you pause");
+        attachSilenceAutoStop(stream, () => void stopVoice());
+        return;
+      } catch (err) {
+        setVoiceStatus(`Mic unavailable (${String(err)}).`);
+        return;
+      }
+    }
+
+    setVoiceStatus(
+      "Microphone API is blocked in this WebView — check System Settings › Privacy › Microphone, or type below."
+    );
   };
 
   useEffect(() => {
@@ -424,7 +542,7 @@ export function AssistantDrawer({
             </div>
             <div>
               <h2 className="text-lg font-bold text-slate-100">{assistantName}</h2>
-              <p className="text-[11px] text-slate-400">Powered by Gemini · Voice &amp; App Actions</p>
+              <p className="text-[11px] text-slate-400">Powered by Gemini · Natural Voice &amp; Actions</p>
             </div>
           </div>
 
@@ -432,7 +550,7 @@ export function AssistantDrawer({
             <button
               onClick={() => {
                 setMuted((m) => {
-                  if (!m) window.speechSynthesis?.cancel();
+                  if (!m) stopPlayback();
                   return !m;
                 });
               }}
@@ -554,7 +672,7 @@ export function AssistantDrawer({
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && void handleSendText()}
-                  placeholder="Ask Darvis anything or tap the mic…"
+                  placeholder={`Ask ${assistantName} anything or tap the mic…`}
                   className="flex-1 px-4 py-3 rounded-2xl bg-slate-900 border border-slate-800 text-slate-100 text-sm focus:outline-none focus:border-violet-500"
                 />
                 <button

@@ -1,4 +1,5 @@
 use crate::storage;
+use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
@@ -21,6 +22,8 @@ pub struct AssistantReply {
     pub reply: String,
     #[serde(default)]
     pub actions: Vec<AssistantAction>,
+    #[serde(default)]
+    pub audio_data_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -39,11 +42,20 @@ struct GeminiContent {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct GeminiPart {
     text: Option<String>,
+    inline_data: Option<GeminiInlineData>,
 }
 
-const SYSTEM_PROMPT: &str = r#"You are the warm, concise, helpful Kitchen AI Assistant inside "Family Console" (a family fridge iPad dashboard).
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GeminiInlineData {
+    mime_type: Option<String>,
+    data: Option<String>,
+}
+
+const SYSTEM_PROMPT: &str = r#"You are Darvis, the warm, concise, helpful Kitchen AI Assistant inside "Family Console" (a family fridge iPad dashboard).
 Keep answers short, natural, and great for reading aloud (1-3 sentences unless asked for a recipe/list).
 
 You MUST reply with ONLY valid JSON matching this schema (no markdown fences):
@@ -60,6 +72,76 @@ You MUST reply with ONLY valid JSON matching this schema (no markdown fences):
 
 Use the LIVE FAMILY CONTEXT provided to answer questions about their calendar, weather, timers, and kids' chores accurately. If no app action is requested, return "actions": []."#;
 
+fn pcm16_to_wav_data_url(pcm: &[u8], sample_rate: u32) -> String {
+    let data_len = pcm.len() as u32;
+    let byte_rate = sample_rate * 2;
+    let mut wav = Vec::with_capacity(44 + pcm.len());
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + data_len).to_le_bytes());
+    wav.extend_from_slice(b"WAVE");
+    wav.extend_from_slice(b"fmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes()); // PCM chunk size
+    wav.extend_from_slice(&1u16.to_le_bytes()); // PCM format
+    wav.extend_from_slice(&1u16.to_le_bytes()); // mono
+    wav.extend_from_slice(&sample_rate.to_le_bytes());
+    wav.extend_from_slice(&byte_rate.to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes()); // block align
+    wav.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_len.to_le_bytes());
+    wav.extend_from_slice(pcm);
+    format!("data:audio/wav;base64,{}", STANDARD.encode(wav))
+}
+
+async fn synthesize_gemini_voice(client: &reqwest::Client, api_key: &str, text: &str) -> Option<String> {
+    if text.trim().is_empty() || text.len() > 900 {
+        return None;
+    }
+    let url = format!(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key={api_key}"
+    );
+    let body = serde_json::json!({
+        "contents": [{
+            "parts": [{ "text": text }]
+        }],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {
+                "voiceConfig": {
+                    "prebuiltVoiceConfig": {
+                        "voiceName": "Puck"
+                    }
+                }
+            }
+        }
+    });
+
+    let resp = client.post(&url).json(&body).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let parsed: GeminiResponse = resp.json().await.ok()?;
+    let inline = parsed
+        .candidates?
+        .into_iter()
+        .next()?
+        .content?
+        .parts?
+        .into_iter()
+        .find_map(|p| p.inline_data)?;
+
+    let b64 = inline.data?;
+    let mime = inline.mime_type.unwrap_or_default();
+
+    if mime.starts_with("audio/wav") || mime.starts_with("audio/mp3") || mime.starts_with("audio/mpeg") {
+        return Some(format!("data:{mime};base64,{b64}"));
+    }
+
+    // Gemini TTS typically returns raw 24kHz 16-bit mono PCM (audio/L16;codec=pcm;rate=24000)
+    let pcm_bytes = STANDARD.decode(&b64).ok()?;
+    Some(pcm16_to_wav_data_url(&pcm_bytes, 24000))
+}
+
 #[tauri::command]
 pub async fn ask_assistant(
     app: AppHandle,
@@ -67,6 +149,7 @@ pub async fn ask_assistant(
     audio_base64: Option<String>,
     audio_mime: Option<String>,
     context_summary: String,
+    want_voice: Option<bool>,
 ) -> Result<AssistantReply, String> {
     let settings = storage::load_settings(&app)?;
     let api_key = settings.gemini_api_key.trim().to_string();
@@ -157,18 +240,23 @@ pub async fn ask_assistant(
             .trim_end_matches("```")
             .trim();
 
-        if let Ok(reply) = serde_json::from_str::<AssistantReply>(cleaned) {
-            return Ok(reply);
+        let mut result = serde_json::from_str::<AssistantReply>(cleaned).unwrap_or_else(|_| {
+            AssistantReply {
+                reply: if cleaned.is_empty() {
+                    "Sorry, I didn't catch that. Could you try again?".to_string()
+                } else {
+                    cleaned.to_string()
+                },
+                actions: Vec::new(),
+                audio_data_url: None,
+            }
+        });
+
+        if want_voice.unwrap_or(settings.ai_voice_enabled) {
+            result.audio_data_url = synthesize_gemini_voice(&client, &api_key, &result.reply).await;
         }
 
-        return Ok(AssistantReply {
-            reply: if cleaned.is_empty() {
-                "Sorry, I didn't catch that. Could you try again?".to_string()
-            } else {
-                cleaned.to_string()
-            },
-            actions: Vec::new(),
-        });
+        return Ok(result);
     }
 
     Err(last_err)

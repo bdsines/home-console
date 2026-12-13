@@ -216,17 +216,18 @@ export function App() {
     })();
   }, [loadAll]);
 
-  // Periodic background refresh
+  // Periodic background refresh (Calendar every 2 min, Weather every 15 min, plus on window focus)
   useEffect(() => {
-    const calId = window.setInterval(() => {
+    const refreshCal = () => {
       if (authStatus.connected) {
         api
           .fetchCalendarEvents(14)
           .then(setEvents)
           .catch(() => {});
       }
-    }, 5 * 60 * 1000);
+    };
 
+    const calId = window.setInterval(refreshCal, 2 * 60 * 1000);
     const weatherId = window.setInterval(() => {
       api
         .fetchWeather(settings.latitude, settings.longitude, settings.tempUnit)
@@ -234,9 +235,11 @@ export function App() {
         .catch(() => {});
     }, 15 * 60 * 1000);
 
+    window.addEventListener("focus", refreshCal);
     return () => {
       window.clearInterval(calId);
       window.clearInterval(weatherId);
+      window.removeEventListener("focus", refreshCal);
     };
   }, [authStatus.connected, settings.latitude, settings.longitude, settings.tempUnit]);
 

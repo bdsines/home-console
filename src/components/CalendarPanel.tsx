@@ -61,9 +61,11 @@ export function CalendarPanel({
   const [view, setView] = useState<"agenda" | "week">("agenda");
 
   const grouped = useMemo(() => {
+    const today = dayKey(new Date());
     const map = new Map<string, CalendarEvent[]>();
     for (const ev of events) {
       const k = dayKey(parseEventDate(ev.start, ev.allDay));
+      if (k < today) continue;
       const list = map.get(k) ?? [];
       list.push(ev);
       map.set(k, list);
@@ -193,9 +195,9 @@ export function CalendarPanel({
                     </div>
 
                     <div className="space-y-2.5">
-                      {dayEvents.map((ev) => (
+                      {dayEvents.map((ev, idx) => (
                         <div
-                          key={ev.id}
+                          key={`${ev.calendarId}-${ev.id}-${ev.start}-${idx}`}
                           className="flex items-stretch gap-3.5 p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800/70"
                         >
                           <div
@@ -257,9 +259,9 @@ export function CalendarPanel({
                   </div>
                 </div>
                 <div className="space-y-1.5 overflow-y-auto no-scrollbar flex-1">
-                  {d.items.map((ev) => (
+                  {d.items.map((ev, idx) => (
                     <div
-                      key={ev.id}
+                      key={`${ev.calendarId}-${ev.id}-${ev.start}-${idx}`}
                       className="p-1.5 rounded-lg text-[11px] leading-tight text-slate-100"
                       style={{
                         backgroundColor: `${ev.color || "#38bdf8"}26`,

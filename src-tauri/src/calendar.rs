@@ -42,13 +42,16 @@ struct GCalendarListItem {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct GEventsResponse {
     items: Option<Vec<GEventItem>>,
+    next_page_token: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 struct GEventItem {
     id: Option<String>,
+    status: Option<String>,
     summary: Option<String>,
     location: Option<String>,
     start: Option<GEventDateTime>,
@@ -119,8 +122,9 @@ pub async fn fetch_calendar_events(
             .collect()
     };
 
+    // Look back 24h so every single event from Today (morning + all-day) is always included
     let now = Utc::now();
-    let time_min = (now - Duration::hours(6)).to_rfc3339();
+    let time_min = (now - Duration::hours(24)).to_rfc3339();
     let time_max = (now + Duration::days(days_ahead.unwrap_or(14))).to_rfc3339();
 
     let client = reqwest::Client::new();
@@ -128,30 +132,39 @@ pub async fn fetch_calendar_events(
 
     for cal in selected {
         let encoded_id = url::form_urlencoded::byte_serialize(cal.id.as_bytes()).collect::<String>();
-        let url = format!(
-            "https://www.googleapis.com/calendar/v3/calendars/{encoded_id}/events"
-        );
+        let url = format!("https://www.googleapis.com/calendar/v3/calendars/{encoded_id}/events");
 
-        let resp = client
-            .get(&url)
-            .bearer_auth(&token)
-            .query(&[
-                ("timeMin", time_min.as_str()),
-                ("timeMax", time_max.as_str()),
-                ("singleEvents", "true"),
-                ("orderBy", "startTime"),
-                ("maxResults", "100"),
-            ])
-            .send()
-            .await;
+        let mut page_token: Option<String> = None;
+        loop {
+            let mut req = client
+                .get(&url)
+                .bearer_auth(&token)
+                .query(&[
+                    ("timeMin", time_min.as_str()),
+                    ("timeMax", time_max.as_str()),
+                    ("singleEvents", "true"),
+                    ("orderBy", "startTime"),
+                    ("showDeleted", "false"),
+                    ("maxResults", "250"),
+                ]);
 
-        let Ok(resp) = resp else { continue };
-        if !resp.status().is_success() {
-            continue;
-        }
+            if let Some(ref pt) = page_token {
+                req = req.query(&[("pageToken", pt.as_str())]);
+            }
 
-        if let Ok(parsed) = resp.json::<GEventsResponse>().await {
+            let Ok(resp) = req.send().await else { break };
+            if !resp.status().is_success() {
+                break;
+            }
+
+            let Ok(parsed) = resp.json::<GEventsResponse>().await else {
+                break;
+            };
+
             for ev in parsed.items.unwrap_or_default() {
+                if ev.status.as_deref() == Some("cancelled") {
+                    continue;
+                }
                 let Some(start_obj) = ev.start else { continue };
                 let (start, all_day) = match (start_obj.date_time, start_obj.date) {
                     (Some(dt), _) => (dt, false),
@@ -174,6 +187,11 @@ pub async fn fetch_calendar_events(
                     end,
                     all_day,
                 });
+            }
+
+            page_token = parsed.next_page_token;
+            if page_token.is_none() {
+                break;
             }
         }
     }

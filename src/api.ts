@@ -68,12 +68,14 @@ export const api = {
     audioBase64?: string;
     audioMime?: string;
     contextSummary: string;
+    wantVoice?: boolean;
   }) =>
     invoke<AssistantReply>("ask_assistant", {
       prompt: params.prompt ?? null,
       audioBase64: params.audioBase64 ?? null,
       audioMime: params.audioMime ?? null,
       contextSummary: params.contextSummary,
+      wantVoice: params.wantVoice ?? null,
     }),
 
   openExternalUrl: async (url: string) => {
