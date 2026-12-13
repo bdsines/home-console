@@ -4,8 +4,6 @@ export interface AppSettings {
   latitude: number;
   longitude: number;
   tempUnit: "fahrenheit" | "celsius";
-  googleClientId: string;
-  googleClientSecret: string;
   enabledCalendarIds: string[];
   slideshowIntervalSec: number;
   idleScreensaverMin: number;

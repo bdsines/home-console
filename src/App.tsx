@@ -15,8 +15,6 @@ const DEFAULT_SETTINGS: AppSettings = {
   latitude: 41.8781,
   longitude: -87.6298,
   tempUnit: "fahrenheit",
-  googleClientId: "",
-  googleClientSecret: "",
   enabledCalendarIds: [],
   slideshowIntervalSec: 15,
   idleScreensaverMin: 5,

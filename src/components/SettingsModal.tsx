@@ -56,8 +56,6 @@ export function SettingsModal({
   const handleStartOAuth = async () => {
     setOauthMessage(null);
     try {
-      // Save client ID / secret first so Rust reads the latest values
-      await api.updateSettings(draft);
       const res = await api.startGoogleOAuth();
       await api.openExternalUrl(res.authUrl);
       setOauthMessage(
@@ -127,7 +125,7 @@ export function SettingsModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800">
-          <h2 className="text-xl font-bold text-slate-100">FridgeDash Settings</h2>
+          <h2 className="text-xl font-bold text-slate-100">Family Console Settings</h2>
           <button
             onClick={onClose}
             className="p-2.5 rounded-2xl bg-slate-800 text-slate-300 hover:bg-slate-700"
@@ -155,27 +153,8 @@ export function SettingsModal({
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
           {tab === "google" && (
             <>
-              <div className="space-y-3">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Google OAuth Client ID (Desktop App)
-                </label>
-                <input
-                  type="text"
-                  value={draft.googleClientId}
-                  onChange={(e) => setDraft({ ...draft, googleClientId: e.target.value })}
-                  placeholder="xxxx.apps.googleusercontent.com"
-                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-slate-100 text-sm focus:outline-none focus:border-sky-500"
-                />
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Google OAuth Client Secret (if required by your Desktop client)
-                </label>
-                <input
-                  type="password"
-                  value={draft.googleClientSecret}
-                  onChange={(e) => setDraft({ ...draft, googleClientSecret: e.target.value })}
-                  placeholder="GOCSPX-..."
-                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-slate-100 text-sm focus:outline-none focus:border-sky-500"
-                />
+              <div className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 text-sm text-slate-300">
+                Sign in with your Google account to sync your family calendars and pick photos from Google Photos.
               </div>
 
               <div className="flex flex-wrap items-center gap-3">

@@ -13,6 +13,31 @@ use url::Url;
 const REDIRECT_URI: &str = "http://127.0.0.1:48912/callback";
 const SCOPES: &str = "https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/photospicker.mediaitems.readonly";
 
+fn google_client_id() -> Result<String, String> {
+    let from_build = option_env!("GOOGLE_CLIENT_ID").unwrap_or("").trim();
+    if !from_build.is_empty() {
+        return Ok(from_build.to_string());
+    }
+    if let Ok(from_env) = std::env::var("GOOGLE_CLIENT_ID") {
+        let trimmed = from_env.trim();
+        if !trimmed.is_empty() {
+            return Ok(trimmed.to_string());
+        }
+    }
+    Err("Google Sign-In is not configured in this build (missing GOOGLE_CLIENT_ID).".to_string())
+}
+
+fn google_client_secret() -> Option<String> {
+    let from_build = option_env!("GOOGLE_CLIENT_SECRET").unwrap_or("").trim();
+    if !from_build.is_empty() {
+        return Some(from_build.to_string());
+    }
+    std::env::var("GOOGLE_CLIENT_SECRET")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
 #[derive(Default)]
 pub struct PendingOAuthState {
     pub pkce_verifier: Mutex<Option<String>>,
@@ -76,10 +101,7 @@ pub async fn start_google_oauth(
     app: AppHandle,
     pending: State<'_, PendingOAuthState>,
 ) -> Result<OAuthStartResult, String> {
-    let settings = storage::load_settings(&app)?;
-    if settings.google_client_id.trim().is_empty() {
-        return Err("Please enter your Google OAuth Client ID in Settings first.".to_string());
-    }
+    let client_id = google_client_id()?;
 
     let (verifier, challenge) = generate_pkce();
     {
@@ -94,7 +116,7 @@ pub async fn start_google_oauth(
         .map_err(|e| e.to_string())?;
     auth_url
         .query_pairs_mut()
-        .append_pair("client_id", settings.google_client_id.trim())
+        .append_pair("client_id", &client_id)
         .append_pair("redirect_uri", REDIRECT_URI)
         .append_pair("response_type", "code")
         .append_pair("scope", SCOPES)
@@ -115,8 +137,8 @@ pub async fn start_google_oauth(
                     if let Some(code) = extract_code_from_http_request(&req) {
                         let res = exchange_code_for_tokens(&app_clone, &code, &verifier_clone).await;
                         let body = match res {
-                            Ok(_) => "<html><body style='font-family:-apple-system,sans-serif;background:#0f172a;color:#f8fafc;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'><div style='text-align:center'><h1>Connected!</h1><p>You can return to FridgeDash now.</p></div></body></html>",
-                            Err(_) => "<html><body style='font-family:-apple-system,sans-serif;background:#0f172a;color:#fca5a5;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'><div style='text-align:center'><h1>Sign-in error</h1><p>Please check your Client ID/Secret in FridgeDash Settings.</p></div></body></html>",
+                            Ok(_) => "<html><body style='font-family:-apple-system,sans-serif;background:#0f172a;color:#f8fafc;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'><div style='text-align:center'><h1>Connected!</h1><p>You can return to Family Console now.</p></div></body></html>",
+                            Err(_) => "<html><body style='font-family:-apple-system,sans-serif;background:#0f172a;color:#fca5a5;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'><div style='text-align:center'><h1>Sign-in error</h1><p>Please try signing in again from Family Console.</p></div></body></html>",
                         };
                         let resp = format!(
                             "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -182,21 +204,18 @@ async fn exchange_code_for_tokens(
     code: &str,
     verifier: &str,
 ) -> Result<GoogleTokens, String> {
-    let settings = storage::load_settings(app)?;
+    let client_id = google_client_id()?;
     let client = reqwest::Client::new();
 
     let mut form = vec![
-        ("client_id", settings.google_client_id.trim().to_string()),
+        ("client_id", client_id),
         ("code", code.to_string()),
         ("code_verifier", verifier.to_string()),
         ("grant_type", "authorization_code".to_string()),
         ("redirect_uri", REDIRECT_URI.to_string()),
     ];
-    if !settings.google_client_secret.trim().is_empty() {
-        form.push((
-            "client_secret",
-            settings.google_client_secret.trim().to_string(),
-        ));
+    if let Some(secret) = google_client_secret() {
+        form.push(("client_secret", secret));
     }
 
     let resp = client
@@ -240,18 +259,15 @@ pub async fn get_valid_access_token(app: &AppHandle) -> Result<String, String> {
         .clone()
         .ok_or_else(|| "Google session expired. Please sign in again in Settings.".to_string())?;
 
-    let settings = storage::load_settings(app)?;
+    let client_id = google_client_id()?;
     let client = reqwest::Client::new();
     let mut form = vec![
-        ("client_id", settings.google_client_id.trim().to_string()),
+        ("client_id", client_id),
         ("refresh_token", refresh_token.clone()),
         ("grant_type", "refresh_token".to_string()),
     ];
-    if !settings.google_client_secret.trim().is_empty() {
-        form.push((
-            "client_secret",
-            settings.google_client_secret.trim().to_string(),
-        ));
+    if let Some(secret) = google_client_secret() {
+        form.push(("client_secret", secret));
     }
 
     let resp = client

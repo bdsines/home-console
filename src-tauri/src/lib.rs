@@ -44,5 +44,5 @@ pub fn run() {
             weather::fetch_weather,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running FridgeDash");
+        .expect("error while running Family Console");
 }

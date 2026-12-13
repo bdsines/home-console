@@ -11,8 +11,6 @@ pub struct AppSettings {
     pub latitude: f64,
     pub longitude: f64,
     pub temp_unit: String, // "fahrenheit" | "celsius"
-    pub google_client_id: String,
-    pub google_client_secret: String,
     pub enabled_calendar_ids: Vec<String>,
     pub slideshow_interval_sec: u64,
     pub idle_screensaver_min: u64,
@@ -28,8 +26,6 @@ impl Default for AppSettings {
             latitude: 41.8781,
             longitude: -87.6298,
             temp_unit: "fahrenheit".to_string(),
-            google_client_id: String::new(),
-            google_client_secret: String::new(),
             enabled_calendar_ids: Vec::new(),
             slideshow_interval_sec: 15,
             idle_screensaver_min: 5,

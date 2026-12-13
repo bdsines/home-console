@@ -1,12 +1,12 @@
 [package]
-name = "fridge-dash"
+name = "family-console"
 version = "0.1.0"
-description = "Family Kitchen Dashboard for iPad (Calendar, Weather, Photo Frame)"
-authors = ["you"]
+description = "Family Console — Kitchen Dashboard for iPad (Calendar, Weather, Photo Frame)"
+authors = ["bdsines"]
 edition = "2021"
 
 [lib]
-name = "fridge_dash_lib"
+name = "family_console_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
