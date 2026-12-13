@@ -314,6 +314,39 @@ export function SettingsModal({
                   {(draft.aiVoiceEnabled ?? true) ? "ON" : "OFF"}
                 </button>
               </div>
+
+              <div className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-sm font-semibold text-slate-100">
+                      Hands-Free Wake Word
+                    </div>
+                    <div className="text-xs text-slate-400">
+                      Say your wake phrase to activate the assistant automatically
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft({ ...draft, wakeWordEnabled: !(draft.wakeWordEnabled ?? true) })
+                    }
+                    className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+                      (draft.wakeWordEnabled ?? true)
+                        ? "bg-violet-500 text-white"
+                        : "bg-slate-800 text-slate-400"
+                    }`}
+                  >
+                    {(draft.wakeWordEnabled ?? true) ? "ON" : "OFF"}
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={draft.wakeWord ?? "Hey Darvis"}
+                  onChange={(e) => setDraft({ ...draft, wakeWord: e.target.value })}
+                  placeholder="Hey Darvis"
+                  className="w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-100 text-sm focus:outline-none focus:border-violet-500"
+                />
+              </div>
             </div>
           )}
 

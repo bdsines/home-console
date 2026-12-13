@@ -21,9 +21,12 @@ interface Message {
 }
 
 interface Props {
+  assistantName: string;
   hasApiKey: boolean;
   voiceEnabled: boolean;
   contextSummary: string;
+  initialPrompt?: string | null;
+  autoStartVoice?: boolean;
   onExecuteActions: (actions: AssistantAction[]) => Promise<string[]>;
   onOpenSettings: () => void;
   onClose: () => void;
@@ -68,9 +71,12 @@ function blobToBase64(blob: Blob): Promise<string> {
 }
 
 export function AssistantDrawer({
+  assistantName,
   hasApiKey,
   voiceEnabled,
   contextSummary,
+  initialPrompt,
+  autoStartVoice = false,
   onExecuteActions,
   onOpenSettings,
   onClose,
@@ -79,7 +85,7 @@ export function AssistantDrawer({
     {
       id: "welcome",
       role: "assistant",
-      text: "Hi! Tap the mic or type to ask about your calendar, weather, timers, tasks, or anything in the kitchen.",
+      text: `Hi! I'm ${assistantName}. Tap the mic or type to ask about your calendar, weather, timers, tasks, or anything in the kitchen.`,
     },
   ]);
   const [input, setInput] = useState("");
@@ -92,6 +98,7 @@ export function AssistantDrawer({
   const chunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const autoHandledRef = useRef(false);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -222,6 +229,20 @@ export function AssistantDrawer({
     setVoiceStatus("Microphone recording is not supported in this browser; please type below.");
   };
 
+  useEffect(() => {
+    if (autoHandledRef.current || !hasApiKey) return;
+    autoHandledRef.current = true;
+    if (initialPrompt && initialPrompt.trim().length > 0) {
+      void sendToGemini({
+        prompt: initialPrompt.trim(),
+        userBubbleText: `🎤 ${initialPrompt.trim()}`,
+      });
+    } else if (autoStartVoice) {
+      void startVoice();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasApiKey, initialPrompt, autoStartVoice]);
+
   const stopVoice = () => {
     setRecording(false);
     setVoiceStatus("Processing voice…");
@@ -246,7 +267,7 @@ export function AssistantDrawer({
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-slate-100">Kitchen AI Assistant</h2>
+              <h2 className="text-lg font-bold text-slate-100">{assistantName}</h2>
               <p className="text-[11px] text-slate-400">Powered by Gemini · Voice &amp; App Actions</p>
             </div>
           </div>

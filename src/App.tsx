@@ -61,7 +61,36 @@ const DEFAULT_SETTINGS: AppSettings = {
   theme: "default",
   geminiApiKey: "",
   aiVoiceEnabled: true,
+  wakeWordEnabled: true,
+  wakeWord: "Hey Darvis",
 };
+
+function extractWakeCommand(transcript: string, wakeWord: string): string | null {
+  const norm = transcript.toLowerCase().trim();
+  const cleanWake = wakeWord.toLowerCase().trim() || "hey darvis";
+  const parts = cleanWake.split(/\s+/);
+  const namePart = parts[parts.length - 1] || "darvis";
+
+  // Phonetically forgiving match for "Darvis" (iOS speech recognition often hears Jarvis/Davis/Darvish)
+  const namePattern =
+    namePart === "darvis"
+      ? "(?:darvis|dharvis|darvish|davis|jarvis)"
+      : namePart.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+  const re = new RegExp(`(?:hey|ok|okay|hi)?\\s*${namePattern}[,.!?\\s]*(.*)$`, "i");
+  const exactIdx = norm.indexOf(cleanWake);
+  if (exactIdx >= 0) {
+    return transcript.slice(exactIdx + cleanWake.length).trim();
+  }
+  const match = transcript.match(re);
+  if (match) {
+    // Only trigger if the greeting word or exact name appeared
+    if (/(?:hey|ok|okay|hi)\s+/i.test(match[0]) || norm.includes(namePart)) {
+      return (match[1] || "").trim();
+    }
+  }
+  return null;
+}
 
 function todayKey(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
@@ -103,6 +132,9 @@ export function App() {
   const [showPicker, setShowPicker] = useState(false);
   const [showTimers, setShowTimers] = useState(false);
   const [showAssistant, setShowAssistant] = useState(false);
+  const [assistantInitialPrompt, setAssistantInitialPrompt] = useState<string | null>(null);
+  const [assistantAutoVoice, setAssistantAutoVoice] = useState(false);
+  const [wakeListening, setWakeListening] = useState(false);
   const [fullscreenPhotos, setFullscreenPhotos] = useState(false);
   const [fullscreenWidget, setFullscreenWidget] = useState<"calendar" | "tasks" | "chores" | null>(
     null
@@ -419,6 +451,102 @@ export function App() {
     .filter((t) => !t.done && t.remainingSec > 0)
     .sort((a, b) => a.remainingSec - b.remainingSec)[0];
 
+  // Hands-free wake-word listener ("Hey Darvis") using WebKit Speech Recognition
+  useEffect(() => {
+    const enabled =
+      (settings.wakeWordEnabled ?? true) &&
+      Boolean(settings.geminiApiKey?.trim()) &&
+      !showAssistant &&
+      !showSettings &&
+      !nightDimActive;
+
+    if (!enabled) {
+      setWakeListening(false);
+      return;
+    }
+
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
+        .SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
+
+    if (!SpeechRec) return;
+
+    let stopped = false;
+    let restartTimer: number | null = null;
+    const wakePhrase = settings.wakeWord || "Hey Darvis";
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let rec: any = null;
+
+    const startRec = () => {
+      if (stopped) return;
+      try {
+        rec = new SpeechRec();
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.lang = "en-US";
+        rec.onstart = () => setWakeListening(true);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        rec.onresult = (event: any) => {
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const res = event.results[i];
+            const text = res[0]?.transcript || "";
+            const cmd = extractWakeCommand(text, wakePhrase);
+            if (cmd !== null) {
+              // If user spoke a full command and it's final, send immediately; otherwise open & listen
+              if (cmd.length > 0 && !res.isFinal) continue;
+              stopped = true;
+              try {
+                rec.stop();
+              } catch {
+                // ignore
+              }
+              setWakeListening(false);
+              setFullscreenPhotos(false);
+              setAssistantInitialPrompt(cmd.length > 0 ? cmd : null);
+              setAssistantAutoVoice(cmd.length === 0);
+              setShowAssistant(true);
+              return;
+            }
+          }
+        };
+        rec.onerror = () => {
+          setWakeListening(false);
+        };
+        rec.onend = () => {
+          setWakeListening(false);
+          if (!stopped) {
+            restartTimer = window.setTimeout(startRec, 1200);
+          }
+        };
+        rec.start();
+      } catch {
+        setWakeListening(false);
+      }
+    };
+
+    startRec();
+
+    return () => {
+      stopped = true;
+      setWakeListening(false);
+      if (restartTimer) window.clearTimeout(restartTimer);
+      try {
+        rec?.stop();
+      } catch {
+        // ignore
+      }
+    };
+  }, [
+    settings.wakeWordEnabled,
+    settings.wakeWord,
+    settings.geminiApiKey,
+    showAssistant,
+    showSettings,
+    nightDimActive,
+  ]);
+
   const photoPct = Math.min(75, Math.max(30, settings.photoFrameWidthPct ?? 66));
   const activeTheme = useMemo(() => resolveTheme(settings.theme, now), [settings.theme, now]);
 
@@ -455,12 +583,24 @@ export function App() {
         <div className="flex items-center gap-2">
           {/* AI Voice Assistant Button */}
           <button
-            onClick={() => setShowAssistant(true)}
+            onClick={() => {
+              setAssistantInitialPrompt(null);
+              setAssistantAutoVoice(false);
+              setShowAssistant(true);
+            }}
             className="inline-flex items-center gap-2 px-3.5 py-3 rounded-2xl bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/40 text-violet-200 font-semibold text-sm active:scale-95 transition"
-            title="Kitchen AI Assistant (Voice)"
+            title={`Say "${settings.wakeWord || "Hey Darvis"}" or tap`}
           >
             <Sparkles className="w-5 h-5 text-violet-300" />
-            <span className="hidden sm:inline">Ask AI</span>
+            <span className="hidden sm:inline">
+              {(settings.wakeWord || "Hey Darvis").replace(/^hey\s+/i, "")}
+            </span>
+            {wakeListening && (
+              <span
+                className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"
+                title="Listening for wake word"
+              />
+            )}
           </button>
 
           {/* Live Kitchen Timer Pill / Button */}
@@ -686,15 +826,22 @@ export function App() {
       {/* Modals */}
       {showAssistant && (
         <AssistantDrawer
+          assistantName={(settings.wakeWord || "Hey Darvis").replace(/^hey\s+/i, "") || "Darvis"}
           hasApiKey={Boolean(settings.geminiApiKey?.trim())}
           voiceEnabled={settings.aiVoiceEnabled ?? true}
           contextSummary={assistantContext}
+          initialPrompt={assistantInitialPrompt}
+          autoStartVoice={assistantAutoVoice}
           onExecuteActions={handleExecuteAssistantActions}
           onOpenSettings={() => {
             setShowAssistant(false);
             setShowSettings(true);
           }}
-          onClose={() => setShowAssistant(false)}
+          onClose={() => {
+            setShowAssistant(false);
+            setAssistantInitialPrompt(null);
+            setAssistantAutoVoice(false);
+          }}
         />
       )}
 

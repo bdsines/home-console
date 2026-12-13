@@ -82,6 +82,8 @@ export interface AppSettings {
   theme: ThemeId;
   geminiApiKey: string;
   aiVoiceEnabled: boolean;
+  wakeWordEnabled: boolean;
+  wakeWord: string;
 }
 
 export interface AuthStatus {

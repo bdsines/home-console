@@ -53,6 +53,10 @@ pub struct AppSettings {
     pub gemini_api_key: String,
     #[serde(default = "default_ai_voice_enabled")]
     pub ai_voice_enabled: bool,
+    #[serde(default = "default_wake_word_enabled")]
+    pub wake_word_enabled: bool,
+    #[serde(default = "default_wake_word")]
+    pub wake_word: String,
 }
 
 fn default_theme() -> String {
@@ -61,6 +65,14 @@ fn default_theme() -> String {
 
 fn default_ai_voice_enabled() -> bool {
     true
+}
+
+fn default_wake_word_enabled() -> bool {
+    true
+}
+
+fn default_wake_word() -> String {
+    "Hey Darvis".to_string()
 }
 
 fn default_photo_frame_width_pct() -> u8 {
@@ -130,6 +142,8 @@ impl Default for AppSettings {
             theme: default_theme(),
             gemini_api_key: String::new(),
             ai_voice_enabled: true,
+            wake_word_enabled: true,
+            wake_word: default_wake_word(),
         }
     }
 }
