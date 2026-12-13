@@ -296,7 +296,7 @@ export function App() {
       {showPicker && (
         <PhotoPickerModal
           onClose={() => setShowPicker(false)}
-          onImported={(nextPhotos) => setPhotos(nextPhotos)}
+          onImported={setPhotos}
         />
       )}
 

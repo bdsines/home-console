@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
-import { CheckCircle2, ExternalLink, Loader2, X } from "lucide-react";
-import { QRCodeSVG } from "qrcode.react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CheckCircle2, ExternalLink, Loader2, RefreshCw, X } from "lucide-react";
 import { api } from "../api";
+import { QRCodeSVG } from "qrcode.react";
 import type { CachedPhoto, PickerSession } from "../types";
 
 interface Props {
@@ -15,7 +15,12 @@ export function PhotoPickerModal({ onClose, onImported }: Props) {
     "creating"
   );
   const [error, setError] = useState<string | null>(null);
+  const [pollNote, setPollNote] = useState<string | null>(null);
   const [importedCount, setImportedCount] = useState(0);
+
+  const onImportedRef = useRef(onImported);
+  onImportedRef.current = onImported;
+  const importingRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -36,33 +41,48 @@ export function PhotoPickerModal({ onClose, onImported }: Props) {
     };
   }, []);
 
-  useEffect(() => {
-    if (status !== "waiting" || !session) return;
-    let cancelled = false;
-
-    const timer = window.setInterval(async () => {
-      try {
-        const updated = await api.pollPhotoPickerSession(session.id);
-        if (cancelled) return;
-        if (updated.mediaItemsSet) {
-          window.clearInterval(timer);
-          setStatus("importing");
-          const photos = await api.importPickedPhotos(session.id);
-          if (cancelled) return;
+  const checkAndImport = useCallback(async (sessionId: string, manual = false) => {
+    if (importingRef.current) return;
+    try {
+      const updated = await api.pollPhotoPickerSession(sessionId);
+      setPollNote(null);
+      if (updated.mediaItemsSet || manual) {
+        if (!updated.mediaItemsSet && manual) {
+          setPollNote("Google hasn't marked selection as finished yet — tap Done in Google Photos first.");
+          return;
+        }
+        importingRef.current = true;
+        setStatus("importing");
+        try {
+          const photos = await api.importPickedPhotos(sessionId);
           setImportedCount(photos.length);
           setStatus("done");
-          onImported(photos);
+          onImportedRef.current(photos);
+        } catch (err) {
+          importingRef.current = false;
+          setError(String(err));
+          setStatus("error");
         }
-      } catch {
-        // Keep polling on transient hiccups
       }
+    } catch (err) {
+      if (manual) {
+        setPollNote(String(err));
+      }
+    }
+  }, []);
+
+  const sessionId = session?.id;
+  useEffect(() => {
+    if (status !== "waiting" || !sessionId) return;
+
+    const timer = window.setInterval(() => {
+      void checkAndImport(sessionId, false);
     }, 3000);
 
     return () => {
-      cancelled = true;
       window.clearInterval(timer);
     };
-  }, [status, session, onImported]);
+  }, [status, sessionId, checkAndImport]);
 
   return (
     <div
@@ -108,20 +128,34 @@ export function PhotoPickerModal({ onClose, onImported }: Props) {
               <Loader2 className="w-4 h-4 animate-spin" />
               Waiting for you to tap Done in Google Photos…
             </div>
-            <button
-              onClick={() => api.openExternalUrl(session.pickerUri)}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-sm font-medium transition"
-            >
-              <ExternalLink className="w-4 h-4" />
-              Open Picker on this iPad
-            </button>
+            {pollNote && (
+              <p className="text-xs text-amber-200/90 bg-amber-500/10 border border-amber-500/25 px-3 py-2 rounded-xl">
+                {pollNote}
+              </p>
+            )}
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                onClick={() => void checkAndImport(session.id, true)}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm font-semibold transition active:scale-95"
+              >
+                <RefreshCw className="w-4 h-4" />
+                I&apos;m Done — Import Now
+              </button>
+              <button
+                onClick={() => api.openExternalUrl(session.pickerUri)}
+                className="inline-flex items-center gap-2 px-4 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-sm font-medium transition"
+              >
+                <ExternalLink className="w-4 h-4" />
+                Open on iPad
+              </button>
+            </div>
           </div>
         )}
 
         {status === "importing" && (
           <div className="py-12 flex flex-col items-center gap-3 text-slate-300">
             <Loader2 className="w-8 h-8 animate-spin text-amber-400" />
-            <p className="text-sm">Downloading & caching your selected photos locally…</p>
+            <p className="text-sm">Downloading &amp; caching your selected photos locally…</p>
           </div>
         )}
 
