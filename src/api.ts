@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type {
   AppSettings,
+  AssistantReply,
   AuthStatus,
   CachedPhoto,
   CalendarEvent,
@@ -61,6 +62,19 @@ export const api = {
     invoke<CitySearchResult[]>("search_cities", { query }),
   fetchWeather: (latitude: number, longitude: number, unit: string) =>
     invoke<WeatherReport>("fetch_weather", { latitude, longitude, unit }),
+
+  askAssistant: (params: {
+    prompt?: string;
+    audioBase64?: string;
+    audioMime?: string;
+    contextSummary: string;
+  }) =>
+    invoke<AssistantReply>("ask_assistant", {
+      prompt: params.prompt ?? null,
+      audioBase64: params.audioBase64 ?? null,
+      audioMime: params.audioMime ?? null,
+      contextSummary: params.contextSummary,
+    }),
 
   openExternalUrl: async (url: string) => {
     try {

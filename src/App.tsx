@@ -6,11 +6,13 @@ import {
   Moon,
   RefreshCw,
   Settings,
+  Sparkles,
   Star,
   Sun,
   Timer as TimerIcon,
 } from "lucide-react";
 import { api } from "./api";
+import { AssistantDrawer } from "./components/AssistantDrawer";
 import { CalendarPanel } from "./components/CalendarPanel";
 import { ChoresPanel } from "./components/ChoresPanel";
 import { PhotoFrame } from "./components/PhotoFrame";
@@ -22,11 +24,13 @@ import { formatCountdown, playTimerChime, TimerDrawer } from "./components/Timer
 import { WeatherStrip } from "./components/WeatherStrip";
 import type {
   AppSettings,
+  AssistantAction,
   AuthStatus,
   CachedPhoto,
   CalendarEvent,
   ChoresProgress,
   KitchenTimer,
+  ThemeId,
   WeatherReport,
 } from "./types";
 import { resolveTheme } from "./utils/themes";
@@ -55,6 +59,8 @@ const DEFAULT_SETTINGS: AppSettings = {
     { id: "chore-4", title: "Read 15 minutes", routine: "Bedtime", stars: 2 },
   ],
   theme: "default",
+  geminiApiKey: "",
+  aiVoiceEnabled: true,
 };
 
 function todayKey(d: Date): string {
@@ -96,6 +102,7 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showPicker, setShowPicker] = useState(false);
   const [showTimers, setShowTimers] = useState(false);
+  const [showAssistant, setShowAssistant] = useState(false);
   const [fullscreenPhotos, setFullscreenPhotos] = useState(false);
   const [fullscreenWidget, setFullscreenWidget] = useState<"calendar" | "tasks" | "chores" | null>(
     null
@@ -206,7 +213,7 @@ export function App() {
     if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current);
     if (settings.idleScreensaverMin <= 0 || photos.length === 0) return;
     idleTimerRef.current = window.setTimeout(() => {
-      if (!showSettings && !showPicker && !showTimers && !fullscreenWidget) {
+      if (!showSettings && !showPicker && !showTimers && !showAssistant && !fullscreenWidget) {
         setFullscreenPhotos(true);
       }
     }, settings.idleScreensaverMin * 60 * 1000);
@@ -216,6 +223,7 @@ export function App() {
     showSettings,
     showPicker,
     showTimers,
+    showAssistant,
     fullscreenWidget,
   ]);
 
@@ -318,6 +326,94 @@ export function App() {
     setTimers((prev) => prev.filter((t) => t.id !== id));
   };
 
+  // Build concise live context for Gemini Assistant
+  const assistantContext = useMemo(() => {
+    const lines: string[] = [
+      `Current time: ${now.toLocaleString()}`,
+      `Family: ${settings.familyName}`,
+      `City: ${settings.cityName}`,
+    ];
+    if (weather) {
+      lines.push(
+        `Weather now: ${Math.round(weather.currentTemp)}${weather.unitSymbol} (feels ${Math.round(
+          weather.feelsLike
+        )}${weather.unitSymbol}), humidity ${weather.humidity}%, ${
+          weatherCodeToMeta(weather.weatherCode, weather.isDay).label
+        }`
+      );
+      const todayDaily = weather.daily[0];
+      if (todayDaily) {
+        lines.push(
+          `Today's forecast: high ${Math.round(todayDaily.tempMax)}°, low ${Math.round(
+            todayDaily.tempMin
+          )}°, rain chance ${todayDaily.precipProbMax}%`
+        );
+      }
+    }
+    if (events.length > 0) {
+      lines.push("Upcoming calendar events:");
+      events.slice(0, 10).forEach((ev) => {
+        lines.push(`- ${ev.title} (${ev.allDay ? ev.start : new Date(ev.start).toLocaleString()}) [${ev.calendarName}]`);
+      });
+    } else {
+      lines.push("Upcoming calendar events: none loaded.");
+    }
+    if (timers.length > 0) {
+      lines.push(
+        `Active timers: ${timers
+          .map((t) => `${t.label} (${t.done ? "DONE" : formatCountdown(t.remainingSec)})`)
+          .join(", ")}`
+      );
+    }
+    if ((settings.kids ?? []).length > 0) {
+      const todayDone = choresProgress.completedByDate[dateKey] ?? {};
+      lines.push(
+        `Kids chores today: ${(settings.kids ?? [])
+          .map((k) => `${k.name}: ${(todayDone[k.id] ?? []).length}/${(settings.chores ?? []).length} done`)
+          .join("; ")}`
+      );
+    }
+    return lines.join("\n");
+  }, [now, settings, weather, events, timers, choresProgress, dateKey]);
+
+  const handleExecuteAssistantActions = async (actions: AssistantAction[]): Promise<string[]> => {
+    const notes: string[] = [];
+    for (const act of actions) {
+      if (act.type === "start_timer" && act.minutes && act.minutes > 0) {
+        const label = act.label?.trim() || `${act.minutes}m Timer`;
+        handleAddTimer(label, Math.round(act.minutes * 60));
+        notes.push(`Started ${act.minutes}m ${label} timer`);
+      } else if (act.type === "add_task" && act.title?.trim()) {
+        if (authStatus.connected) {
+          try {
+            const lists = await api.listGoogleTaskLists();
+            if (lists.length > 0) {
+              await api.createGoogleTask(lists[0].id, act.title.trim(), act.notes ?? undefined);
+              notes.push(`Added "${act.title.trim()}" to ${lists[0].title}`);
+            }
+          } catch {
+            notes.push(`Could not add task (enable Google Tasks)`);
+          }
+        }
+      } else if (act.type === "set_theme" && act.theme) {
+        const next: AppSettings = { ...settings, theme: act.theme as ThemeId };
+        setSettings(next);
+        await api.updateSettings(next).catch(() => {});
+        notes.push(`Switched theme to ${act.theme}`);
+      } else if (act.type === "open_tab" && act.tab) {
+        if (act.tab === "photos") {
+          setShowAssistant(false);
+          setFullscreenPhotos(true);
+          notes.push("Opened fullscreen photos");
+        } else if (act.tab === "calendar" || act.tab === "tasks" || act.tab === "chores") {
+          setLeftTab(act.tab);
+          notes.push(`Switched to ${act.tab}`);
+        }
+      }
+    }
+    return notes;
+  };
+
   const doneTimer = timers.find((t) => t.done);
   const soonestTimer = timers
     .filter((t) => !t.done && t.remainingSec > 0)
@@ -357,6 +453,16 @@ export function App() {
         </div>
 
         <div className="flex items-center gap-2">
+          {/* AI Voice Assistant Button */}
+          <button
+            onClick={() => setShowAssistant(true)}
+            className="inline-flex items-center gap-2 px-3.5 py-3 rounded-2xl bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/40 text-violet-200 font-semibold text-sm active:scale-95 transition"
+            title="Kitchen AI Assistant (Voice)"
+          >
+            <Sparkles className="w-5 h-5 text-violet-300" />
+            <span className="hidden sm:inline">Ask AI</span>
+          </button>
+
           {/* Live Kitchen Timer Pill / Button */}
           <button
             onClick={() => setShowTimers(true)}
@@ -578,6 +684,20 @@ export function App() {
       )}
 
       {/* Modals */}
+      {showAssistant && (
+        <AssistantDrawer
+          hasApiKey={Boolean(settings.geminiApiKey?.trim())}
+          voiceEnabled={settings.aiVoiceEnabled ?? true}
+          contextSummary={assistantContext}
+          onExecuteActions={handleExecuteAssistantActions}
+          onOpenSettings={() => {
+            setShowAssistant(false);
+            setShowSettings(true);
+          }}
+          onClose={() => setShowAssistant(false)}
+        />
+      )}
+
       {showTimers && (
         <TimerDrawer
           timers={timers}

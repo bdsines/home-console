@@ -50,6 +50,21 @@ export type ThemeId =
   | "dasara"
   | "sankranti";
 
+export interface AssistantAction {
+  type: "start_timer" | "add_task" | "set_theme" | "open_tab" | string;
+  label?: string | null;
+  minutes?: number | null;
+  title?: string | null;
+  notes?: string | null;
+  theme?: string | null;
+  tab?: string | null;
+}
+
+export interface AssistantReply {
+  reply: string;
+  actions: AssistantAction[];
+}
+
 export interface AppSettings {
   familyName: string;
   cityName: string;
@@ -65,6 +80,8 @@ export interface AppSettings {
   kids: KidProfile[];
   chores: ChoreItem[];
   theme: ThemeId;
+  geminiApiKey: string;
+  aiVoiceEnabled: boolean;
 }
 
 export interface AuthStatus {

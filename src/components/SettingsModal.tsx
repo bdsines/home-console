@@ -29,7 +29,7 @@ export function SettingsModal({
   onPhotosCleared,
 }: Props) {
   const [draft, setDraft] = useState<AppSettings>(settings);
-  const [tab, setTab] = useState<"google" | "chores" | "weather" | "display">("google");
+  const [tab, setTab] = useState<"google" | "ai" | "chores" | "weather" | "display">("google");
   const [calendars, setCalendars] = useState<CalendarInfo[]>([]);
   const [oauthMessage, setOauthMessage] = useState<string | null>(null);
   const [manualCode, setManualCode] = useState("");
@@ -151,7 +151,7 @@ export function SettingsModal({
         </div>
 
         <div className="flex flex-wrap gap-2 px-6 pt-4">
-          {(["google", "chores", "weather", "display"] as const).map((t) => (
+          {(["google", "ai", "chores", "weather", "display"] as const).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -161,7 +161,13 @@ export function SettingsModal({
                   : "bg-slate-800/80 text-slate-300 hover:bg-slate-800"
               }`}
             >
-              {t === "google" ? "Google" : t === "chores" ? "Kids & Chores" : t}
+              {t === "google"
+                ? "Google"
+                : t === "ai"
+                ? "AI Assistant"
+                : t === "chores"
+                ? "Kids & Chores"
+                : t}
             </button>
           ))}
         </div>
@@ -264,6 +270,51 @@ export function SettingsModal({
                 </div>
               )}
             </>
+          )}
+
+          {tab === "ai" && (
+            <div className="space-y-5">
+              <div className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 text-xs text-slate-300 leading-relaxed">
+                Get a free Gemini API key (no credit card / billing required) at{" "}
+                <strong className="text-violet-300">aistudio.google.com/apikey</strong>. Your key is
+                saved privately on this iPad only and is never stored in code or the `.ipa`.
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Gemini API Key
+                </label>
+                <input
+                  type="password"
+                  value={draft.geminiApiKey ?? ""}
+                  onChange={(e) => setDraft({ ...draft, geminiApiKey: e.target.value })}
+                  placeholder="AIzaSy..."
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-slate-100 text-sm focus:outline-none focus:border-violet-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-between p-4 rounded-2xl bg-slate-950/70 border border-slate-800">
+                <div>
+                  <div className="text-sm font-semibold text-slate-100">Spoken Voice Replies</div>
+                  <div className="text-xs text-slate-400">
+                    Read AI assistant answers aloud on the iPad
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraft({ ...draft, aiVoiceEnabled: !(draft.aiVoiceEnabled ?? true) })
+                  }
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+                    (draft.aiVoiceEnabled ?? true)
+                      ? "bg-violet-500 text-white"
+                      : "bg-slate-800 text-slate-400"
+                  }`}
+                >
+                  {(draft.aiVoiceEnabled ?? true) ? "ON" : "OFF"}
+                </button>
+              </div>
+            </div>
           )}
 
           {tab === "chores" && (

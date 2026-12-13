@@ -1,3 +1,4 @@
+mod assistant;
 mod calendar;
 mod google_auth;
 mod photos;
@@ -82,6 +83,7 @@ pub fn run() {
             photos::clear_cached_photos,
             weather::search_cities,
             weather::fetch_weather,
+            assistant::ask_assistant,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Family Console");

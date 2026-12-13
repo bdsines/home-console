@@ -38,6 +38,18 @@ jobs:
       - name: Initialize Tauri iOS project
         run: npx tauri ios init --ci
 
+      - name: Add iOS microphone & speech permissions to Info.plist
+        run: |
+          PLIST=$(find src-tauri/gen/apple -name "Info.plist" -path "*_iOS*" | head -n 1)
+          if [ -z "$PLIST" ]; then
+            PLIST=$(find src-tauri/gen/apple -name "Info.plist" | head -n 1)
+          fi
+          echo "Patching $PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'Family Console uses the microphone for the Kitchen AI Voice Assistant.'" "$PLIST" || \
+            /usr/libexec/PlistBuddy -c "Set :NSMicrophoneUsageDescription 'Family Console uses the microphone for the Kitchen AI Voice Assistant.'" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSSpeechRecognitionUsageDescription string 'Family Console uses speech recognition for voice commands.'" "$PLIST" || \
+            /usr/libexec/PlistBuddy -c "Set :NSSpeechRecognitionUsageDescription 'Family Console uses speech recognition for voice commands.'" "$PLIST"
+
       - name: Write build-time Google OAuth config (survives xcodebuild env stripping)
         env:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}

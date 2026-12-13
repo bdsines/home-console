@@ -49,10 +49,18 @@ pub struct AppSettings {
     pub chores: Vec<ChoreItem>,
     #[serde(default = "default_theme")]
     pub theme: String,
+    #[serde(default)]
+    pub gemini_api_key: String,
+    #[serde(default = "default_ai_voice_enabled")]
+    pub ai_voice_enabled: bool,
 }
 
 fn default_theme() -> String {
     "default".to_string()
+}
+
+fn default_ai_voice_enabled() -> bool {
+    true
 }
 
 fn default_photo_frame_width_pct() -> u8 {
@@ -120,6 +128,8 @@ impl Default for AppSettings {
             kids: default_kids(),
             chores: default_chores(),
             theme: default_theme(),
+            gemini_api_key: String::new(),
+            ai_voice_enabled: true,
         }
     }
 }

@@ -1,0 +1,394 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  Loader2,
+  Mic,
+  Send,
+  Settings,
+  Sparkles,
+  Square,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
+import { api } from "../api";
+import type { AssistantAction } from "../types";
+
+interface Message {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  actionNotes?: string[];
+}
+
+interface Props {
+  hasApiKey: boolean;
+  voiceEnabled: boolean;
+  contextSummary: string;
+  onExecuteActions: (actions: AssistantAction[]) => Promise<string[]>;
+  onOpenSettings: () => void;
+  onClose: () => void;
+}
+
+const SUGGESTIONS = [
+  "What's on our calendar today?",
+  "Set a 10 min pasta timer",
+  "Do we need jackets today?",
+  "Quick 20-min family dinner idea",
+];
+
+function speakText(text: string) {
+  try {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.rate = 1.02;
+    utter.pitch = 1.0;
+    const voices = window.speechSynthesis.getVoices();
+    const preferred =
+      voices.find((v) => v.lang.startsWith("en") && /samantha|ava|allison|google/i.test(v.name)) ||
+      voices.find((v) => v.lang.startsWith("en"));
+    if (preferred) utter.voice = preferred;
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // Ignore TTS failures
+  }
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const res = String(reader.result || "");
+      const idx = res.indexOf(",");
+      resolve(idx >= 0 ? res.slice(idx + 1) : res);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+export function AssistantDrawer({
+  hasApiKey,
+  voiceEnabled,
+  contextSummary,
+  onExecuteActions,
+  onOpenSettings,
+  onClose,
+}: Props) {
+  const [messages, setMessages] = useState<Message[]>([
+    {
+      id: "welcome",
+      role: "assistant",
+      text: "Hi! Tap the mic or type to ask about your calendar, weather, timers, tasks, or anything in the kitchen.",
+    },
+  ]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
+  const [muted, setMuted] = useState(!voiceEnabled);
+
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const streamRef = useRef<MediaStream | null>(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, busy]);
+
+  useEffect(() => {
+    return () => {
+      try {
+        window.speechSynthesis?.cancel();
+      } catch {
+        // ignore
+      }
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
+  const sendToGemini = async (opts: {
+    prompt?: string;
+    audioBase64?: string;
+    audioMime?: string;
+    userBubbleText: string;
+  }) => {
+    setBusy(true);
+    setVoiceStatus(null);
+    setMessages((prev) => [
+      ...prev,
+      { id: `u-${Date.now()}`, role: "user", text: opts.userBubbleText },
+    ]);
+
+    try {
+      const res = await api.askAssistant({
+        prompt: opts.prompt,
+        audioBase64: opts.audioBase64,
+        audioMime: opts.audioMime,
+        contextSummary,
+      });
+
+      const actionNotes =
+        res.actions.length > 0 ? await onExecuteActions(res.actions) : [];
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `a-${Date.now()}`,
+          role: "assistant",
+          text: res.reply,
+          actionNotes,
+        },
+      ]);
+
+      if (!muted && res.reply) {
+        speakText(res.reply);
+      }
+    } catch (e) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `err-${Date.now()}`,
+          role: "assistant",
+          text: String(e),
+        },
+      ]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSendText = async (override?: string) => {
+    const text = (override ?? input).trim();
+    if (!text || busy) return;
+    if (!override) setInput("");
+    await sendToGemini({ prompt: text, userBubbleText: text });
+  };
+
+  const startVoice = async () => {
+    if (busy) return;
+    setVoiceStatus(null);
+    try {
+      window.speechSynthesis?.cancel();
+    } catch {
+      // ignore
+    }
+
+    // Prefer native MediaRecorder -> direct audio to Gemini 2.5 Flash (works reliably in iPadOS WKWebView!)
+    if (navigator.mediaDevices && typeof MediaRecorder !== "undefined") {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        streamRef.current = stream;
+        const mimeType = MediaRecorder.isTypeSupported("audio/mp4")
+          ? "audio/mp4"
+          : MediaRecorder.isTypeSupported("audio/webm")
+          ? "audio/webm"
+          : "";
+        const recorder = mimeType
+          ? new MediaRecorder(stream, { mimeType })
+          : new MediaRecorder(stream);
+        chunksRef.current = [];
+        recorder.ondataavailable = (ev) => {
+          if (ev.data.size > 0) chunksRef.current.push(ev.data);
+        };
+        recorder.onstop = async () => {
+          stream.getTracks().forEach((t) => t.stop());
+          streamRef.current = null;
+          const actualMime = recorder.mimeType || mimeType || "audio/mp4";
+          const blob = new Blob(chunksRef.current, { type: actualMime });
+          if (blob.size < 400) {
+            setVoiceStatus("Recording was too short — tap the mic and speak.");
+            return;
+          }
+          const b64 = await blobToBase64(blob);
+          await sendToGemini({
+            audioBase64: b64,
+            audioMime: actualMime.split(";")[0],
+            userBubbleText: "🎤 Voice request",
+          });
+        };
+        recorderRef.current = recorder;
+        recorder.start();
+        setRecording(true);
+        setVoiceStatus("Listening… tap Stop when finished");
+        return;
+      } catch (err) {
+        setVoiceStatus(`Mic unavailable (${String(err)}). You can type below instead.`);
+        return;
+      }
+    }
+
+    setVoiceStatus("Microphone recording is not supported in this browser; please type below.");
+  };
+
+  const stopVoice = () => {
+    setRecording(false);
+    setVoiceStatus("Processing voice…");
+    if (recorderRef.current && recorderRef.current.state !== "inactive") {
+      recorderRef.current.stop();
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 sm:p-6"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl h-[84vh] flex flex-col bg-slate-900 border border-slate-700/80 rounded-3xl overflow-hidden shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-2xl bg-violet-500/20 text-violet-300 flex items-center justify-center">
+              <Sparkles className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-slate-100">Kitchen AI Assistant</h2>
+              <p className="text-[11px] text-slate-400">Powered by Gemini · Voice &amp; App Actions</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => {
+                setMuted((m) => {
+                  if (!m) window.speechSynthesis?.cancel();
+                  return !m;
+                });
+              }}
+              className="p-2.5 rounded-2xl bg-slate-800 text-slate-200 hover:bg-slate-700"
+              title={muted ? "Unmute Voice Replies" : "Mute Voice Replies"}
+            >
+              {muted ? <VolumeX className="w-5 h-5 text-slate-400" /> : <Volume2 className="w-5 h-5 text-violet-300" />}
+            </button>
+            <button
+              onClick={onClose}
+              className="p-2.5 rounded-2xl bg-slate-800 text-slate-300 hover:bg-slate-700"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Setup prompt if no Gemini key yet */}
+        {!hasApiKey ? (
+          <div className="flex-1 flex flex-col items-center justify-center text-center p-8 gap-4">
+            <div className="w-16 h-16 rounded-3xl bg-violet-500/15 border border-violet-500/30 text-violet-300 flex items-center justify-center">
+              <Sparkles className="w-8 h-8" />
+            </div>
+            <div>
+              <h3 className="text-lg font-bold text-slate-100">Add Your Free Gemini API Key</h3>
+              <p className="text-sm text-slate-400 mt-1 max-w-md">
+                Get a free Gemini API key at <strong>aistudio.google.com/apikey</strong> (no billing required) and paste it in <strong>Settings › AI Assistant</strong>. Your key stays stored only on this iPad.
+              </p>
+            </div>
+            <button
+              onClick={onOpenSettings}
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-violet-500 hover:bg-violet-400 text-white font-semibold text-sm"
+            >
+              <Settings className="w-4 h-4" /> Open AI Settings
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* Chat Transcript */}
+            <div className="flex-1 overflow-y-auto no-scrollbar p-5 space-y-3">
+              {messages.map((m) => (
+                <div
+                  key={m.id}
+                  className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
+                >
+                  <div
+                    className={`max-w-[84%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                      m.role === "user"
+                        ? "bg-violet-500 text-white font-medium"
+                        : "bg-slate-950/80 border border-slate-800 text-slate-100"
+                    }`}
+                  >
+                    <p className="whitespace-pre-wrap">{m.text}</p>
+                    {m.actionNotes && m.actionNotes.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mt-2">
+                        {m.actionNotes.map((note, i) => (
+                          <span
+                            key={i}
+                            className="inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold"
+                          >
+                            ✓ {note}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+
+              {busy && (
+                <div className="flex justify-start">
+                  <div className="inline-flex items-center gap-2 px-4 py-3 rounded-2xl bg-slate-950/80 border border-slate-800 text-slate-300 text-sm">
+                    <Loader2 className="w-4 h-4 animate-spin text-violet-400" />
+                    Thinking…
+                  </div>
+                </div>
+              )}
+              <div ref={bottomRef} />
+            </div>
+
+            {/* Quick Suggestions */}
+            <div className="px-5 pb-2 flex gap-2 overflow-x-auto no-scrollbar">
+              {SUGGESTIONS.map((s) => (
+                <button
+                  key={s}
+                  onClick={() => void handleSendText(s)}
+                  disabled={busy}
+                  className="px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 text-xs font-medium whitespace-nowrap shrink-0 transition"
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+
+            {/* Voice + Text Controls */}
+            <div className="p-4 border-t border-slate-800 bg-slate-950/60 space-y-2">
+              {voiceStatus && (
+                <div className="text-center text-xs font-medium text-violet-300">{voiceStatus}</div>
+              )}
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={recording ? stopVoice : () => void startVoice()}
+                  disabled={busy}
+                  className={`p-3.5 rounded-2xl font-semibold transition active:scale-95 shrink-0 ${
+                    recording
+                      ? "bg-rose-500 text-white animate-pulse"
+                      : "bg-violet-500 hover:bg-violet-400 text-white"
+                  }`}
+                  title={recording ? "Stop Recording" : "Tap to Speak"}
+                >
+                  {recording ? <Square className="w-5 h-5 fill-white" /> : <Mic className="w-5 h-5" />}
+                </button>
+                <input
+                  type="text"
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && void handleSendText()}
+                  placeholder="Ask anything or tap the mic to speak…"
+                  className="flex-1 px-4 py-3 rounded-2xl bg-slate-900 border border-slate-800 text-slate-100 text-sm focus:outline-none focus:border-violet-500"
+                />
+                <button
+                  onClick={() => void handleSendText()}
+                  disabled={busy || !input.trim()}
+                  className="p-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-100 disabled:opacity-40 active:scale-95 shrink-0"
+                  aria-label="Send"
+                >
+                  <Send className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
