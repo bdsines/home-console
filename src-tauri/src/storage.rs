@@ -47,6 +47,12 @@ pub struct AppSettings {
     pub kids: Vec<KidProfile>,
     #[serde(default = "default_chores")]
     pub chores: Vec<ChoreItem>,
+    #[serde(default = "default_theme")]
+    pub theme: String,
+}
+
+fn default_theme() -> String {
+    "default".to_string()
 }
 
 fn default_photo_frame_width_pct() -> u8 {
@@ -113,6 +119,7 @@ impl Default for AppSettings {
             photo_frame_width_pct: 66,
             kids: default_kids(),
             chores: default_chores(),
+            theme: default_theme(),
         }
     }
 }

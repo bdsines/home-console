@@ -38,6 +38,18 @@ export interface KitchenTimer {
   done: boolean;
 }
 
+export type ThemeId =
+  | "auto"
+  | "default"
+  | "christmas"
+  | "diwali"
+  | "fall"
+  | "winter"
+  | "summer"
+  | "thanksgiving"
+  | "dasara"
+  | "sankranti";
+
 export interface AppSettings {
   familyName: string;
   cityName: string;
@@ -52,6 +64,7 @@ export interface AppSettings {
   photoFrameWidthPct: number;
   kids: KidProfile[];
   chores: ChoreItem[];
+  theme: ThemeId;
 }
 
 export interface AuthStatus {

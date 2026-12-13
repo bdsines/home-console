@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Check, LogOut, Plus, Search, Trash2, X } from "lucide-react";
 import { api } from "../api";
 import type { AppSettings, AuthStatus, CalendarInfo, CitySearchResult } from "../types";
+import { THEME_OPTIONS } from "../utils/themes";
 
 const KID_COLORS = ["#38bdf8", "#f472b6", "#34d399", "#fbbf24", "#a78bfa", "#fb7185"];
 const ROUTINES = ["Morning", "After School", "Bedtime", "Anytime"];
@@ -578,6 +579,37 @@ export function SettingsModal({
                   }
                   className="w-full accent-amber-400"
                 />
+              </div>
+
+              <div className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-3">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Seasonal &amp; Festive Theme
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {THEME_OPTIONS.map((t) => {
+                    const active = (draft.theme ?? "default") === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setDraft({ ...draft, theme: t.id })}
+                        className={`flex flex-col items-center gap-1.5 p-2.5 rounded-2xl border text-xs font-semibold transition active:scale-95 ${
+                          active
+                            ? "border-amber-400 bg-slate-800 text-white shadow-md"
+                            : "border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700"
+                        }`}
+                      >
+                        <span
+                          className="w-full h-6 rounded-xl flex items-center justify-center text-sm shadow-inner"
+                          style={{ background: t.swatch }}
+                        >
+                          {t.emoji}
+                        </span>
+                        <span className="truncate max-w-full">{t.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">

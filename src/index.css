@@ -28,3 +28,26 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+@keyframes themeDrift {
+  0% {
+    transform: translateY(-20px) translateX(0px) rotate(0deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.25;
+  }
+  85% {
+    opacity: 0.22;
+  }
+  100% {
+    transform: translateY(105vh) translateX(24px) rotate(25deg);
+    opacity: 0;
+  }
+}
+
+.theme-drift {
+  animation-name: themeDrift;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}

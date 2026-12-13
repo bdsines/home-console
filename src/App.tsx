@@ -17,6 +17,7 @@ import { PhotoFrame } from "./components/PhotoFrame";
 import { PhotoPickerModal } from "./components/PhotoPickerModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { TasksPanel } from "./components/TasksPanel";
+import { ThemeAmbient } from "./components/ThemeAmbient";
 import { formatCountdown, playTimerChime, TimerDrawer } from "./components/TimerDrawer";
 import { WeatherStrip } from "./components/WeatherStrip";
 import type {
@@ -28,6 +29,7 @@ import type {
   KitchenTimer,
   WeatherReport,
 } from "./types";
+import { resolveTheme } from "./utils/themes";
 import { weatherCodeToMeta } from "./utils/weatherIcons";
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -52,6 +54,7 @@ const DEFAULT_SETTINGS: AppSettings = {
     { id: "chore-3", title: "Put dishes away", routine: "After School", stars: 2 },
     { id: "chore-4", title: "Read 15 minutes", routine: "Bedtime", stars: 2 },
   ],
+  theme: "default",
 };
 
 function todayKey(d: Date): string {
@@ -321,11 +324,17 @@ export function App() {
     .sort((a, b) => a.remainingSec - b.remainingSec)[0];
 
   const photoPct = Math.min(75, Math.max(30, settings.photoFrameWidthPct ?? 66));
+  const activeTheme = useMemo(() => resolveTheme(settings.theme, now), [settings.theme, now]);
 
   return (
-    <div className="h-screen w-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-slate-100 flex flex-col p-4 sm:p-5 gap-4 overflow-hidden">
+    <div
+      className="relative h-screen w-screen text-slate-100 flex flex-col p-4 sm:p-5 gap-4 overflow-hidden transition-colors duration-700"
+      style={{ background: activeTheme.bgStyle }}
+    >
+      {!nightDimActive && !fullscreenPhotos && <ThemeAmbient theme={activeTheme} />}
+
       {/* Top Bar */}
-      <header className="flex items-center justify-between gap-4 px-2">
+      <header className="relative z-10 flex items-center justify-between gap-4 px-2">
         <div className="flex items-baseline gap-4 min-w-0">
           <div className="text-4xl sm:text-5xl font-bold tracking-tight text-white tabular-nums">
             {timeString}
@@ -334,8 +343,15 @@ export function App() {
             <div className="text-base sm:text-lg font-medium text-slate-200 truncate">
               {dateString}
             </div>
-            <div className="text-xs font-semibold uppercase tracking-widest text-amber-400/90">
-              {settings.familyName}
+            <div
+              className={`text-xs font-semibold uppercase tracking-widest flex items-center gap-1.5 ${activeTheme.accentText}`}
+            >
+              <span>{settings.familyName}</span>
+              {activeTheme.greeting && (
+                <span className="normal-case tracking-normal font-medium opacity-90">
+                  · {activeTheme.emoji} {activeTheme.greeting}
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -398,7 +414,7 @@ export function App() {
 
       {/* Main 2-Column Kitchen Grid (default 1/3 Tabbed Widgets · 2/3 Photos + Compact Weather) */}
       <main
-        className="flex-1 min-h-0 grid gap-4"
+        className="relative z-10 flex-1 min-h-0 grid gap-4"
         style={{
           gridTemplateColumns: `minmax(0, ${100 - photoPct}fr) minmax(0, ${photoPct}fr)`,
         }}
