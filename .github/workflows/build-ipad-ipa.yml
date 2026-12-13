@@ -38,6 +38,25 @@ jobs:
       - name: Initialize Tauri iOS project
         run: npx tauri ios init --ci
 
+      - name: Write build-time Google OAuth config (survives xcodebuild env stripping)
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: |
+          if [ -z "$GOOGLE_CLIENT_ID" ]; then
+            echo "::error::GitHub secret GOOGLE_CLIENT_ID is empty or not set!"
+            exit 1
+          fi
+          python3 -c '
+          import json, os
+          with open("src-tauri/.oauth_build.json", "w") as f:
+              json.dump({
+                  "client_id": os.environ.get("GOOGLE_CLIENT_ID", "").strip(),
+                  "client_secret": os.environ.get("GOOGLE_CLIENT_SECRET", "").strip(),
+              }, f)
+          '
+          echo "Wrote src-tauri/.oauth_build.json (client_id length: ${#GOOGLE_CLIENT_ID})"
+
       - name: Build unsigned iPadOS archive via Tauri CLI
         env:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
