@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
-import { Check, LogOut, Search, Trash2, X } from "lucide-react";
+import { Check, LogOut, Plus, Search, Trash2, X } from "lucide-react";
 import { api } from "../api";
 import type { AppSettings, AuthStatus, CalendarInfo, CitySearchResult } from "../types";
+
+const KID_COLORS = ["#38bdf8", "#f472b6", "#34d399", "#fbbf24", "#a78bfa", "#fb7185"];
+const ROUTINES = ["Morning", "After School", "Bedtime", "Anytime"];
 
 interface Props {
   settings: AppSettings;
@@ -25,12 +28,16 @@ export function SettingsModal({
   onPhotosCleared,
 }: Props) {
   const [draft, setDraft] = useState<AppSettings>(settings);
-  const [tab, setTab] = useState<"google" | "weather" | "display">("google");
+  const [tab, setTab] = useState<"google" | "chores" | "weather" | "display">("google");
   const [calendars, setCalendars] = useState<CalendarInfo[]>([]);
   const [oauthMessage, setOauthMessage] = useState<string | null>(null);
   const [manualCode, setManualCode] = useState("");
   const [cityQuery, setCityQuery] = useState("");
   const [cityResults, setCityResults] = useState<CitySearchResult[]>([]);
+  const [newKidName, setNewKidName] = useState("");
+  const [newChoreTitle, setNewChoreTitle] = useState("");
+  const [newChoreRoutine, setNewChoreRoutine] = useState("Morning");
+  const [newChoreStars, setNewChoreStars] = useState(1);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -134,8 +141,8 @@ export function SettingsModal({
           </button>
         </div>
 
-        <div className="flex gap-2 px-6 pt-4">
-          {(["google", "weather", "display"] as const).map((t) => (
+        <div className="flex flex-wrap gap-2 px-6 pt-4">
+          {(["google", "chores", "weather", "display"] as const).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -145,7 +152,7 @@ export function SettingsModal({
                   : "bg-slate-800/80 text-slate-300 hover:bg-slate-800"
               }`}
             >
-              {t === "google" ? "Google & Photos" : t}
+              {t === "google" ? "Google" : t === "chores" ? "Kids & Chores" : t}
             </button>
           ))}
         </div>
@@ -248,6 +255,192 @@ export function SettingsModal({
                 </div>
               )}
             </>
+          )}
+
+          {tab === "chores" && (
+            <div className="space-y-6">
+              {/* Kids Names */}
+              <div className="space-y-3">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Kids
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newKidName}
+                    onChange={(e) => setNewKidName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && newKidName.trim()) {
+                        const kids = draft.kids ?? [];
+                        setDraft({
+                          ...draft,
+                          kids: [
+                            ...kids,
+                            {
+                              id: `kid-${Date.now()}`,
+                              name: newKidName.trim(),
+                              color: KID_COLORS[kids.length % KID_COLORS.length],
+                            },
+                          ],
+                        });
+                        setNewKidName("");
+                      }
+                    }}
+                    placeholder="Add kid's name (e.g., Maya, Leo)"
+                    className="flex-1 px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-slate-100 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newKidName.trim()) return;
+                      const kids = draft.kids ?? [];
+                      setDraft({
+                        ...draft,
+                        kids: [
+                          ...kids,
+                          {
+                            id: `kid-${Date.now()}`,
+                            name: newKidName.trim(),
+                            color: KID_COLORS[kids.length % KID_COLORS.length],
+                          },
+                        ],
+                      });
+                      setNewKidName("");
+                    }}
+                    className="px-4 py-3 rounded-2xl bg-amber-400 text-slate-950 font-semibold text-sm inline-flex items-center gap-1"
+                  >
+                    <Plus className="w-4 h-4" /> Add
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {(draft.kids ?? []).map((kid) => (
+                    <div
+                      key={kid.id}
+                      className="flex items-center gap-2.5 p-2.5 rounded-2xl bg-slate-950/70 border border-slate-800"
+                    >
+                      <span
+                        className="w-6 h-6 rounded-full shrink-0"
+                        style={{ backgroundColor: kid.color }}
+                      />
+                      <input
+                        type="text"
+                        value={kid.name}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            kids: (draft.kids ?? []).map((k) =>
+                              k.id === kid.id ? { ...k, name: e.target.value } : k
+                            ),
+                          })
+                        }
+                        className="flex-1 bg-transparent text-sm text-slate-100 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraft({
+                            ...draft,
+                            kids: (draft.kids ?? []).filter((k) => k.id !== kid.id),
+                          })
+                        }
+                        className="p-1.5 text-slate-500 hover:text-rose-400"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Daily Chores */}
+              <div className="space-y-3 pt-4 border-t border-slate-800">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Daily Chores
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    value={newChoreTitle}
+                    onChange={(e) => setNewChoreTitle(e.target.value)}
+                    placeholder="Chore name (e.g., Brush teeth, Pack backpack)"
+                    className="flex-1 min-w-[180px] px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-slate-100 text-sm"
+                  />
+                  <select
+                    value={newChoreRoutine}
+                    onChange={(e) => setNewChoreRoutine(e.target.value)}
+                    className="px-3 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-slate-200 text-sm"
+                  >
+                    {ROUTINES.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={newChoreStars}
+                    onChange={(e) => setNewChoreStars(Number(e.target.value))}
+                    className="px-3 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-amber-300 text-sm"
+                  >
+                    {[1, 2, 3].map((s) => (
+                      <option key={s} value={s}>
+                        {s}⭐
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newChoreTitle.trim()) return;
+                      setDraft({
+                        ...draft,
+                        chores: [
+                          ...(draft.chores ?? []),
+                          {
+                            id: `chore-${Date.now()}`,
+                            title: newChoreTitle.trim(),
+                            routine: newChoreRoutine,
+                            stars: newChoreStars,
+                          },
+                        ],
+                      });
+                      setNewChoreTitle("");
+                    }}
+                    className="px-4 py-3 rounded-2xl bg-amber-400 text-slate-950 font-semibold text-sm inline-flex items-center gap-1"
+                  >
+                    <Plus className="w-4 h-4" /> Add
+                  </button>
+                </div>
+
+                <div className="space-y-1.5">
+                  {(draft.chores ?? []).map((c) => (
+                    <div
+                      key={c.id}
+                      className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-slate-950/70 border border-slate-800 text-sm"
+                    >
+                      <div className="min-w-0">
+                        <span className="text-slate-100 font-medium">{c.title}</span>
+                        <span className="ml-2 text-xs text-slate-400">
+                          {c.routine} · +{c.stars}⭐
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraft({
+                            ...draft,
+                            chores: (draft.chores ?? []).filter((x) => x.id !== c.id),
+                          })
+                        }
+                        className="p-1.5 text-slate-500 hover:text-rose-400"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
           )}
 
           {tab === "weather" && (

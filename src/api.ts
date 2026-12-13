@@ -6,9 +6,12 @@ import type {
   CachedPhoto,
   CalendarEvent,
   CalendarInfo,
+  ChoresProgress,
   CitySearchResult,
   OAuthStartResult,
   PickerSession,
+  TaskItem,
+  TaskListInfo,
   WeatherReport,
 } from "./types";
 
@@ -26,6 +29,20 @@ export const api = {
   listGoogleCalendars: () => invoke<CalendarInfo[]>("list_google_calendars"),
   fetchCalendarEvents: (daysAhead = 14) =>
     invoke<CalendarEvent[]>("fetch_calendar_events", { daysAhead }),
+
+  listGoogleTaskLists: () => invoke<TaskListInfo[]>("list_google_task_lists"),
+  fetchGoogleTasks: (taskListId: string) =>
+    invoke<TaskItem[]>("fetch_google_tasks", { taskListId }),
+  createGoogleTask: (taskListId: string, title: string, notes?: string) =>
+    invoke<TaskItem>("create_google_task", { taskListId, title, notes: notes ?? null }),
+  toggleGoogleTask: (taskListId: string, taskId: string, completed: boolean) =>
+    invoke<TaskItem>("toggle_google_task", { taskListId, taskId, completed }),
+  deleteGoogleTask: (taskListId: string, taskId: string) =>
+    invoke<void>("delete_google_task", { taskListId, taskId }),
+
+  getChoresProgress: () => invoke<ChoresProgress>("get_chores_progress"),
+  toggleChoreCompletion: (dateKey: string, kidId: string, choreId: string) =>
+    invoke<ChoresProgress>("toggle_chore_completion", { dateKey, kidId, choreId }),
 
   createPhotoPickerSession: () =>
     invoke<PickerSession>("create_photo_picker_session"),

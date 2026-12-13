@@ -1,7 +1,32 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KidProfile {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChoreItem {
+    pub id: String,
+    pub title: String,
+    pub routine: String, // "Morning" | "After School" | "Bedtime" | "Anytime"
+    pub stars: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ChoresProgress {
+    /// Map of "YYYY-MM-DD" -> Map of kid_id -> list of completed chore_ids
+    pub completed_by_date: HashMap<String, HashMap<String, Vec<String>>>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -18,10 +43,58 @@ pub struct AppSettings {
     pub night_dim_end: String,   // "06:30"
     #[serde(default = "default_photo_frame_width_pct")]
     pub photo_frame_width_pct: u8, // 30..=75, default 66 (2/3 photos, 1/3 calendar)
+    #[serde(default = "default_kids")]
+    pub kids: Vec<KidProfile>,
+    #[serde(default = "default_chores")]
+    pub chores: Vec<ChoreItem>,
 }
 
 fn default_photo_frame_width_pct() -> u8 {
     66
+}
+
+fn default_kids() -> Vec<KidProfile> {
+    vec![
+        KidProfile {
+            id: "kid-1".to_string(),
+            name: "Kid 1".to_string(),
+            color: "#38bdf8".to_string(),
+        },
+        KidProfile {
+            id: "kid-2".to_string(),
+            name: "Kid 2".to_string(),
+            color: "#f472b6".to_string(),
+        },
+    ]
+}
+
+fn default_chores() -> Vec<ChoreItem> {
+    vec![
+        ChoreItem {
+            id: "chore-1".to_string(),
+            title: "Brush teeth".to_string(),
+            routine: "Morning".to_string(),
+            stars: 1,
+        },
+        ChoreItem {
+            id: "chore-2".to_string(),
+            title: "Make bed".to_string(),
+            routine: "Morning".to_string(),
+            stars: 1,
+        },
+        ChoreItem {
+            id: "chore-3".to_string(),
+            title: "Put dishes away".to_string(),
+            routine: "After School".to_string(),
+            stars: 2,
+        },
+        ChoreItem {
+            id: "chore-4".to_string(),
+            title: "Read 15 minutes".to_string(),
+            routine: "Bedtime".to_string(),
+            stars: 2,
+        },
+    ]
 }
 
 impl Default for AppSettings {
@@ -38,6 +111,8 @@ impl Default for AppSettings {
             night_dim_start: "22:30".to_string(),
             night_dim_end: "06:30".to_string(),
             photo_frame_width_pct: 66,
+            kids: default_kids(),
+            chores: default_chores(),
         }
     }
 }
@@ -128,4 +203,19 @@ pub fn save_photos_manifest(app: &AppHandle, photos: &[CachedPhoto]) -> Result<(
     let path = data_dir(app)?.join("photos.json");
     let raw = serde_json::to_string_pretty(photos).map_err(|e| e.to_string())?;
     fs::write(path, raw).map_err(|e| format!("Write photos manifest failed: {e}"))
+}
+
+pub fn load_chores_progress(app: &AppHandle) -> Result<ChoresProgress, String> {
+    let path = data_dir(app)?.join("chores_progress.json");
+    if !path.exists() {
+        return Ok(ChoresProgress::default());
+    }
+    let raw = fs::read_to_string(&path).map_err(|e| format!("Read chores progress failed: {e}"))?;
+    serde_json::from_str(&raw).map_err(|e| format!("Parse chores progress failed: {e}"))
+}
+
+pub fn save_chores_progress(app: &AppHandle, progress: &ChoresProgress) -> Result<(), String> {
+    let path = data_dir(app)?.join("chores_progress.json");
+    let raw = serde_json::to_string_pretty(progress).map_err(|e| e.to_string())?;
+    fs::write(path, raw).map_err(|e| format!("Write chores progress failed: {e}"))
 }

@@ -1,3 +1,43 @@
+export interface KidProfile {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface ChoreItem {
+  id: string;
+  title: string;
+  routine: string;
+  stars: number;
+}
+
+export interface ChoresProgress {
+  completedByDate: Record<string, Record<string, string[]>>;
+}
+
+export interface TaskListInfo {
+  id: string;
+  title: string;
+}
+
+export interface TaskItem {
+  id: string;
+  title: string;
+  notes?: string | null;
+  completed: boolean;
+  due?: string | null;
+  updated?: string | null;
+}
+
+export interface KitchenTimer {
+  id: string;
+  label: string;
+  totalSec: number;
+  remainingSec: number;
+  running: boolean;
+  done: boolean;
+}
+
 export interface AppSettings {
   familyName: string;
   cityName: string;
@@ -10,6 +50,8 @@ export interface AppSettings {
   nightDimStart: string;
   nightDimEnd: string;
   photoFrameWidthPct: number;
+  kids: KidProfile[];
+  chores: ChoreItem[];
 }
 
 export interface AuthStatus {

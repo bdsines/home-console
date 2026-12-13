@@ -1,12 +1,33 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Image as ImageIcon, Moon, RefreshCw, Settings, Sun } from "lucide-react";
+import {
+  Calendar as CalendarIcon,
+  CheckSquare,
+  Image as ImageIcon,
+  Moon,
+  RefreshCw,
+  Settings,
+  Star,
+  Sun,
+  Timer as TimerIcon,
+} from "lucide-react";
 import { api } from "./api";
 import { CalendarPanel } from "./components/CalendarPanel";
+import { ChoresPanel } from "./components/ChoresPanel";
 import { PhotoFrame } from "./components/PhotoFrame";
 import { PhotoPickerModal } from "./components/PhotoPickerModal";
 import { SettingsModal } from "./components/SettingsModal";
+import { TasksPanel } from "./components/TasksPanel";
+import { formatCountdown, playTimerChime, TimerDrawer } from "./components/TimerDrawer";
 import { WeatherStrip } from "./components/WeatherStrip";
-import type { AppSettings, AuthStatus, CachedPhoto, CalendarEvent, WeatherReport } from "./types";
+import type {
+  AppSettings,
+  AuthStatus,
+  CachedPhoto,
+  CalendarEvent,
+  ChoresProgress,
+  KitchenTimer,
+  WeatherReport,
+} from "./types";
 import { weatherCodeToMeta } from "./utils/weatherIcons";
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -21,7 +42,23 @@ const DEFAULT_SETTINGS: AppSettings = {
   nightDimStart: "22:30",
   nightDimEnd: "06:30",
   photoFrameWidthPct: 66,
+  kids: [
+    { id: "kid-1", name: "Kid 1", color: "#38bdf8" },
+    { id: "kid-2", name: "Kid 2", color: "#f472b6" },
+  ],
+  chores: [
+    { id: "chore-1", title: "Brush teeth", routine: "Morning", stars: 1 },
+    { id: "chore-2", title: "Make bed", routine: "Morning", stars: 1 },
+    { id: "chore-3", title: "Put dishes away", routine: "After School", stars: 2 },
+    { id: "chore-4", title: "Read 15 minutes", routine: "Bedtime", stars: 2 },
+  ],
 };
+
+function todayKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+    d.getDate()
+  ).padStart(2, "0")}`;
+}
 
 function isWithinNightWindow(now: Date, startHHMM: string, endHHMM: string): boolean {
   const [sh, sm] = startHHMM.split(":").map(Number);
@@ -47,18 +84,45 @@ export function App() {
   const [weather, setWeather] = useState<WeatherReport | null>(null);
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [photos, setPhotos] = useState<CachedPhoto[]>([]);
+  const [choresProgress, setChoresProgress] = useState<ChoresProgress>({ completedByDate: {} });
 
+  // Left-panel active widget tab
+  const [leftTab, setLeftTab] = useState<"calendar" | "tasks" | "chores">("calendar");
+
+  // Fullscreen & modal states
   const [showSettings, setShowSettings] = useState(false);
   const [showPicker, setShowPicker] = useState(false);
+  const [showTimers, setShowTimers] = useState(false);
   const [fullscreenPhotos, setFullscreenPhotos] = useState(false);
-  const [fullscreenCalendar, setFullscreenCalendar] = useState(false);
+  const [fullscreenWidget, setFullscreenWidget] = useState<"calendar" | "tasks" | "chores" | null>(
+    null
+  );
   const [manualNightDim, setManualNightDim] = useState<boolean | null>(null);
+
+  // Kitchen Multi-Timer state
+  const [timers, setTimers] = useState<KitchenTimer[]>([]);
 
   const idleTimerRef = useRef<number | null>(null);
 
-  // Live clock
+  // Live clock + 1-second timer tick
   useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 1000);
+    const id = window.setInterval(() => {
+      setNow(new Date());
+      setTimers((prev) => {
+        if (!prev.some((t) => t.running && !t.done)) return prev;
+        let justFinished = false;
+        const next = prev.map((t) => {
+          if (!t.running || t.done) return t;
+          if (t.remainingSec <= 1) {
+            justFinished = true;
+            return { ...t, remainingSec: 0, running: false, done: true };
+          }
+          return { ...t, remainingSec: t.remainingSec - 1 };
+        });
+        if (justFinished) playTimerChime();
+        return next;
+      });
+    }, 1000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -73,6 +137,11 @@ export function App() {
     api
       .listCachedPhotos()
       .then(setPhotos)
+      .catch(() => {});
+
+    api
+      .getChoresProgress()
+      .then(setChoresProgress)
       .catch(() => {});
 
     if (isConnected) {
@@ -105,7 +174,7 @@ export function App() {
     })();
   }, [loadAll]);
 
-  // Periodic background refresh (Calendar every 5 min, Weather every 15 min)
+  // Periodic background refresh
   useEffect(() => {
     const calId = window.setInterval(() => {
       if (authStatus.connected) {
@@ -134,11 +203,18 @@ export function App() {
     if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current);
     if (settings.idleScreensaverMin <= 0 || photos.length === 0) return;
     idleTimerRef.current = window.setTimeout(() => {
-      if (!showSettings && !showPicker) {
+      if (!showSettings && !showPicker && !showTimers && !fullscreenWidget) {
         setFullscreenPhotos(true);
       }
     }, settings.idleScreensaverMin * 60 * 1000);
-  }, [settings.idleScreensaverMin, photos.length, showSettings, showPicker]);
+  }, [
+    settings.idleScreensaverMin,
+    photos.length,
+    showSettings,
+    showPicker,
+    showTimers,
+    fullscreenWidget,
+  ]);
 
   useEffect(() => {
     resetIdleTimer();
@@ -164,6 +240,7 @@ export function App() {
     month: "long",
     day: "numeric",
   });
+  const dateKey = todayKey(now);
 
   const weatherSummary = weather
     ? `${weatherCodeToMeta(weather.weatherCode, weather.isDay).emoji} ${Math.round(
@@ -188,6 +265,63 @@ export function App() {
     await loadAll(settings, st.connected);
   };
 
+  const handleToggleChore = async (kidId: string, choreId: string) => {
+    try {
+      const updated = await api.toggleChoreCompletion(dateKey, kidId, choreId);
+      setChoresProgress(updated);
+    } catch {
+      // ignore
+    }
+  };
+
+  // Timer handlers
+  const handleAddTimer = (label: string, seconds: number) => {
+    setTimers((prev) => [
+      {
+        id: `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        label,
+        totalSec: seconds,
+        remainingSec: seconds,
+        running: true,
+        done: false,
+      },
+      ...prev,
+    ]);
+  };
+
+  const handleToggleTimer = (id: string) => {
+    setTimers((prev) => prev.map((t) => (t.id === id ? { ...t, running: !t.running } : t)));
+  };
+
+  const handleAddMinute = (id: string) => {
+    setTimers((prev) =>
+      prev.map((t) =>
+        t.id === id
+          ? { ...t, remainingSec: t.remainingSec + 60, totalSec: t.totalSec + 60, done: false }
+          : t
+      )
+    );
+  };
+
+  const handleResetTimer = (id: string) => {
+    setTimers((prev) =>
+      prev.map((t) =>
+        t.id === id ? { ...t, remainingSec: t.totalSec, running: false, done: false } : t
+      )
+    );
+  };
+
+  const handleDeleteTimer = (id: string) => {
+    setTimers((prev) => prev.filter((t) => t.id !== id));
+  };
+
+  const doneTimer = timers.find((t) => t.done);
+  const soonestTimer = timers
+    .filter((t) => !t.done && t.remainingSec > 0)
+    .sort((a, b) => a.remainingSec - b.remainingSec)[0];
+
+  const photoPct = Math.min(75, Math.max(30, settings.photoFrameWidthPct ?? 66));
+
   return (
     <div className="h-screen w-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-slate-100 flex flex-col p-4 sm:p-5 gap-4 overflow-hidden">
       {/* Top Bar */}
@@ -207,6 +341,26 @@ export function App() {
         </div>
 
         <div className="flex items-center gap-2">
+          {/* Live Kitchen Timer Pill / Button */}
+          <button
+            onClick={() => setShowTimers(true)}
+            className={`inline-flex items-center gap-2 px-3.5 py-3 rounded-2xl border font-semibold text-sm active:scale-95 transition ${
+              doneTimer
+                ? "bg-amber-400 text-slate-950 border-amber-300 animate-pulse"
+                : soonestTimer
+                ? "bg-amber-500/20 text-amber-300 border-amber-400/50"
+                : "bg-slate-900/90 hover:bg-slate-800 border-slate-800 text-slate-200"
+            }`}
+            title="Kitchen Timers"
+          >
+            <TimerIcon className="w-5 h-5" />
+            {doneTimer ? (
+              <span>{doneTimer.label} DONE!</span>
+            ) : soonestTimer ? (
+              <span className="tabular-nums">{formatCountdown(soonestTimer.remainingSec)}</span>
+            ) : null}
+          </button>
+
           <button
             onClick={() => setFullscreenPhotos(true)}
             className="p-3 rounded-2xl bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-amber-300 active:scale-95 transition"
@@ -219,7 +373,11 @@ export function App() {
             className="p-3 rounded-2xl bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 active:scale-95 transition"
             title="Night Dim Mode"
           >
-            {nightDimActive ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5" />}
+            {nightDimActive ? (
+              <Sun className="w-5 h-5 text-amber-400" />
+            ) : (
+              <Moon className="w-5 h-5" />
+            )}
           </button>
           <button
             onClick={() => loadAll(settings, authStatus.connected)}
@@ -238,29 +396,84 @@ export function App() {
         </div>
       </header>
 
-      {/* Main 2-Column Kitchen Grid (configurable split, default 1/3 Calendar · 2/3 Photos) */}
+      {/* Main 2-Column Kitchen Grid (default 1/3 Tabbed Widgets · 2/3 Photos + Weather) */}
       <main className="flex-1 min-h-0 flex flex-col md:flex-row gap-4">
         <div
-          className="min-h-0 h-full min-w-0"
-          style={{
-            flex: `${100 - Math.min(75, Math.max(30, settings.photoFrameWidthPct ?? 66))} 1 0%`,
-          }}
+          className="min-h-0 h-full min-w-0 flex flex-col gap-2.5"
+          style={{ flex: `${100 - photoPct} 1 0%` }}
         >
-          <CalendarPanel
-            events={events}
-            connected={authStatus.connected}
-            loading={calLoading}
-            error={calError}
-            onOpenSettings={() => setShowSettings(true)}
-            onToggleFullscreen={() => setFullscreenCalendar(true)}
-          />
+          {/* Compact 3-widget switcher */}
+          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-slate-900/80 border border-slate-800/80 shrink-0">
+            <button
+              onClick={() => setLeftTab("calendar")}
+              className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-semibold transition ${
+                leftTab === "calendar"
+                  ? "bg-sky-500 text-slate-950 shadow-sm"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              <CalendarIcon className="w-3.5 h-3.5" />
+              Calendar
+            </button>
+            <button
+              onClick={() => setLeftTab("tasks")}
+              className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-semibold transition ${
+                leftTab === "tasks"
+                  ? "bg-emerald-500 text-slate-950 shadow-sm"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              <CheckSquare className="w-3.5 h-3.5" />
+              Tasks
+            </button>
+            <button
+              onClick={() => setLeftTab("chores")}
+              className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-semibold transition ${
+                leftTab === "chores"
+                  ? "bg-amber-400 text-slate-950 shadow-sm"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              <Star className="w-3.5 h-3.5" />
+              Chores
+            </button>
+          </div>
+
+          <div className="flex-1 min-h-0">
+            {leftTab === "calendar" && (
+              <CalendarPanel
+                events={events}
+                connected={authStatus.connected}
+                loading={calLoading}
+                error={calError}
+                onOpenSettings={() => setShowSettings(true)}
+                onToggleFullscreen={() => setFullscreenWidget("calendar")}
+              />
+            )}
+            {leftTab === "tasks" && (
+              <TasksPanel
+                connected={authStatus.connected}
+                onOpenSettings={() => setShowSettings(true)}
+                onToggleFullscreen={() => setFullscreenWidget("tasks")}
+              />
+            )}
+            {leftTab === "chores" && (
+              <ChoresPanel
+                kids={settings.kids ?? []}
+                chores={settings.chores ?? []}
+                progress={choresProgress}
+                dateKey={dateKey}
+                onToggleChore={handleToggleChore}
+                onOpenSettings={() => setShowSettings(true)}
+                onToggleFullscreen={() => setFullscreenWidget("chores")}
+              />
+            )}
+          </div>
         </div>
 
         <div
           className="min-h-0 h-full min-w-0 flex flex-col gap-4"
-          style={{
-            flex: `${Math.min(75, Math.max(30, settings.photoFrameWidthPct ?? 66))} 1 0%`,
-          }}
+          style={{ flex: `${photoPct} 1 0%` }}
         >
           <PhotoFrame
             photos={photos}
@@ -275,8 +488,8 @@ export function App() {
         </div>
       </main>
 
-      {/* Fullscreen Calendar */}
-      {fullscreenCalendar && (
+      {/* Fullscreen Widgets */}
+      {fullscreenWidget === "calendar" && (
         <CalendarPanel
           fullscreen
           events={events}
@@ -284,10 +497,38 @@ export function App() {
           loading={calLoading}
           error={calError}
           onOpenSettings={() => {
-            setFullscreenCalendar(false);
+            setFullscreenWidget(null);
             setShowSettings(true);
           }}
-          onToggleFullscreen={() => setFullscreenCalendar(false)}
+          onToggleFullscreen={() => setFullscreenWidget(null)}
+        />
+      )}
+
+      {fullscreenWidget === "tasks" && (
+        <TasksPanel
+          fullscreen
+          connected={authStatus.connected}
+          onOpenSettings={() => {
+            setFullscreenWidget(null);
+            setShowSettings(true);
+          }}
+          onToggleFullscreen={() => setFullscreenWidget(null)}
+        />
+      )}
+
+      {fullscreenWidget === "chores" && (
+        <ChoresPanel
+          fullscreen
+          kids={settings.kids ?? []}
+          chores={settings.chores ?? []}
+          progress={choresProgress}
+          dateKey={dateKey}
+          onToggleChore={handleToggleChore}
+          onOpenSettings={() => {
+            setFullscreenWidget(null);
+            setShowSettings(true);
+          }}
+          onToggleFullscreen={() => setFullscreenWidget(null)}
         />
       )}
 
@@ -322,6 +563,18 @@ export function App() {
       )}
 
       {/* Modals */}
+      {showTimers && (
+        <TimerDrawer
+          timers={timers}
+          onAddTimer={handleAddTimer}
+          onToggleTimer={handleToggleTimer}
+          onAddMinute={handleAddMinute}
+          onResetTimer={handleResetTimer}
+          onDeleteTimer={handleDeleteTimer}
+          onClose={() => setShowTimers(false)}
+        />
+      )}
+
       {showPicker && (
         <PhotoPickerModal
           onClose={() => setShowPicker(false)}

@@ -11,7 +11,7 @@ use tokio::net::TcpListener;
 use url::Url;
 
 const REDIRECT_URI: &str = "http://127.0.0.1:48912/callback";
-const SCOPES: &str = "https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/photospicker.mediaitems.readonly";
+const SCOPES: &str = "https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/photospicker.mediaitems.readonly https://www.googleapis.com/auth/tasks";
 
 fn google_client_id() -> Result<String, String> {
     let from_build = option_env!("GOOGLE_CLIENT_ID").unwrap_or("").trim();
