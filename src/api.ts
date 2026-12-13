@@ -28,8 +28,24 @@ export const api = {
   disconnectGoogle: () => invoke<void>("disconnect_google"),
 
   listGoogleCalendars: () => invoke<CalendarInfo[]>("list_google_calendars"),
-  fetchCalendarEvents: (daysAhead = 14) =>
+  fetchCalendarEvents: (daysAhead = 30) =>
     invoke<CalendarEvent[]>("fetch_calendar_events", { daysAhead }),
+  createCalendarEvent: (params: {
+    title: string;
+    start: string;
+    end?: string | null;
+    allDay?: boolean | null;
+    location?: string | null;
+    calendarName?: string | null;
+  }) =>
+    invoke<CalendarEvent>("create_calendar_event", {
+      title: params.title,
+      start: params.start,
+      end: params.end ?? null,
+      allDay: params.allDay ?? null,
+      location: params.location ?? null,
+      calendarName: params.calendarName ?? "Family",
+    }),
 
   listGoogleTaskLists: () => invoke<TaskListInfo[]>("list_google_task_lists"),
   fetchGoogleTasks: (taskListId: string) =>

@@ -61,15 +61,37 @@ export function CalendarPanel({
   const [view, setView] = useState<"agenda" | "week">("agenda");
 
   const grouped = useMemo(() => {
-    const today = dayKey(new Date());
+    const now = new Date();
+    const today = dayKey(now);
     const map = new Map<string, CalendarEvent[]>();
+
     for (const ev of events) {
-      const k = dayKey(parseEventDate(ev.start, ev.allDay));
-      if (k < today) continue;
-      const list = map.get(k) ?? [];
-      list.push(ev);
-      map.set(k, list);
+      const startDate = parseEventDate(ev.start, ev.allDay);
+      const endDate = parseEventDate(ev.end, ev.allDay);
+
+      // Google all-day event end dates are exclusive (e.g., 2026-12-14 -> 2026-12-15 is 1 day)
+      const lastDate = new Date(endDate);
+      if (ev.allDay) {
+        lastDate.setDate(lastDate.getDate() - 1);
+      }
+
+      const cursor = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
+      const endDay = new Date(lastDate.getFullYear(), lastDate.getMonth(), lastDate.getDate());
+      const maxSpanDays = 30;
+      let steps = 0;
+
+      do {
+        const k = dayKey(cursor);
+        if (k >= today) {
+          const list = map.get(k) ?? [];
+          list.push(ev);
+          map.set(k, list);
+        }
+        cursor.setDate(cursor.getDate() + 1);
+        steps += 1;
+      } while (cursor <= endDay && steps < maxSpanDays);
     }
+
     return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b));
   }, [events]);
 
@@ -191,7 +213,10 @@ export function CalendarPanel({
                       >
                         {heading.primary}
                       </span>
-                      <span className="text-xs font-medium text-slate-500">{heading.secondary}</span>
+                      <span className="text-xs font-medium text-slate-500">
+                        {heading.secondary} · {dayEvents.length}{" "}
+                        {dayEvents.length === 1 ? "event" : "events"}
+                      </span>
                     </div>
 
                     <div className="space-y-2.5">

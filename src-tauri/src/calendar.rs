@@ -122,10 +122,10 @@ pub async fn fetch_calendar_events(
             .collect()
     };
 
-    // Look back 24h so every single event from Today (morning + all-day) is always included
+    // Look back 24h and ahead 30 days by default so all multi-day and upcoming events are included
     let now = Utc::now();
     let time_min = (now - Duration::hours(24)).to_rfc3339();
-    let time_max = (now + Duration::days(days_ahead.unwrap_or(14))).to_rfc3339();
+    let time_max = (now + Duration::days(days_ahead.unwrap_or(30))).to_rfc3339();
 
     let client = reqwest::Client::new();
     let mut all_events = Vec::new();
@@ -198,4 +198,105 @@ pub async fn fetch_calendar_events(
 
     all_events.sort_by(|a, b| a.start.cmp(&b.start));
     Ok(all_events)
+}
+
+#[tauri::command]
+pub async fn create_calendar_event(
+    app: AppHandle,
+    title: String,
+    start: String,
+    end: Option<String>,
+    all_day: Option<bool>,
+    location: Option<String>,
+    calendar_name: Option<String>,
+) -> Result<CalendarEvent, String> {
+    let token = get_valid_access_token(&app).await?;
+    let calendars = list_google_calendars(app.clone()).await?;
+
+    // Default to "Family" calendar if it exists, otherwise primary
+    let wanted = calendar_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Family")
+        .to_lowercase();
+
+    let target_cal = calendars
+        .iter()
+        .find(|c| c.summary.to_lowercase() == wanted)
+        .or_else(|| calendars.iter().find(|c| c.summary.to_lowercase().contains(&wanted)))
+        .or_else(|| calendars.iter().find(|c| c.primary))
+        .or_else(|| calendars.first())
+        .cloned()
+        .ok_or_else(|| "No Google Calendar found on this account.".to_string())?;
+
+    let is_all_day = all_day.unwrap_or_else(|| !start.contains('T'));
+    let end_val = end.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| {
+        if is_all_day {
+            start.clone()
+        } else if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&start) {
+            (dt + Duration::hours(1)).to_rfc3339()
+        } else {
+            start.clone()
+        }
+    });
+
+    let mut payload = if is_all_day {
+        serde_json::json!({
+            "summary": title.trim(),
+            "start": { "date": start.trim() },
+            "end": { "date": end_val.trim() },
+        })
+    } else {
+        serde_json::json!({
+            "summary": title.trim(),
+            "start": { "dateTime": start.trim() },
+            "end": { "dateTime": end_val.trim() },
+        })
+    };
+
+    if let Some(ref loc) = location {
+        if !loc.trim().is_empty() {
+            payload["location"] = serde_json::json!(loc.trim());
+        }
+    }
+
+    let encoded_id =
+        url::form_urlencoded::byte_serialize(target_cal.id.as_bytes()).collect::<String>();
+    let url = format!("https://www.googleapis.com/calendar/v3/calendars/{encoded_id}/events");
+
+    let client = reqwest::Client::new();
+    let resp = client
+        .post(&url)
+        .bearer_auth(&token)
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|e| format!("Create calendar event failed: {e}"))?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let txt = resp.text().await.unwrap_or_default();
+        if status.as_u16() == 403 {
+            return Err("Calendar write permission missing. Please Sign out & Sign in again in Settings › Google.".to_string());
+        }
+        return Err(format!("Google Calendar create error ({status}): {txt}"));
+    }
+
+    let created: GEventItem = resp
+        .json()
+        .await
+        .map_err(|e| format!("Parse created event failed: {e}"))?;
+
+    Ok(CalendarEvent {
+        id: created.id.unwrap_or_else(|| format!("{}-{}", target_cal.id, start)),
+        calendar_id: target_cal.id,
+        calendar_name: target_cal.summary,
+        color: target_cal.background_color,
+        title: created.summary.unwrap_or(title),
+        location: created.location.or(location),
+        start,
+        end: end_val,
+        all_day: is_all_day,
+    })
 }

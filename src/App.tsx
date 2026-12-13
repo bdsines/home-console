@@ -63,7 +63,17 @@ const DEFAULT_SETTINGS: AppSettings = {
   aiVoiceEnabled: true,
   wakeWordEnabled: true,
   wakeWord: "Hey Darvis",
+  geminiModel: "gemini-3.5-flash-lite",
 };
+
+function formatLocalTzOffset(d: Date): string {
+  const mins = -d.getTimezoneOffset();
+  const sign = mins >= 0 ? "+" : "-";
+  const abs = Math.abs(mins);
+  const hh = String(Math.floor(abs / 60)).padStart(2, "0");
+  const mm = String(abs % 60).padStart(2, "0");
+  return `${sign}${hh}:${mm}`;
+}
 
 function extractWakeCommand(transcript: string, wakeWord: string): string | null {
   const norm = transcript.toLowerCase().trim();
@@ -71,23 +81,25 @@ function extractWakeCommand(transcript: string, wakeWord: string): string | null
   const parts = cleanWake.split(/\s+/);
   const namePart = parts[parts.length - 1] || "darvis";
 
-  // Phonetically forgiving match for "Darvis" (iOS speech recognition often hears Jarvis/Davis/Darvish)
+  // Broad phonetic matching for "Darvis" (speech recognition often transcribes Jarvis/Davis/Darvish/Darvus/Darkus)
   const namePattern =
     namePart === "darvis"
-      ? "(?:darvis|dharvis|darvish|davis|jarvis)"
+      ? "(?:darvis|dharvis|darvish|darvesh|darvus|darkus|davis|jarvis|dorvis|travis)"
       : namePart.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-  const re = new RegExp(`(?:hey|ok|okay|hi)?\\s*${namePattern}[,.!?\\s]*(.*)$`, "i");
   const exactIdx = norm.indexOf(cleanWake);
   if (exactIdx >= 0) {
     return transcript.slice(exactIdx + cleanWake.length).trim();
   }
+  const re = new RegExp(`(?:hey|ok|okay|hi|yo|a)\\s+${namePattern}[,.!?\\s]*(.*)$`, "i");
   const match = transcript.match(re);
   if (match) {
-    // Only trigger if the greeting word or exact name appeared
-    if (/(?:hey|ok|okay|hi)\s+/i.test(match[0]) || norm.includes(namePart)) {
-      return (match[1] || "").trim();
-    }
+    return (match[1] || "").trim();
+  }
+  // Also allow standalone exact "darvis" if user skips "hey"
+  const standalone = transcript.match(new RegExp(`\\b${namePart}[,.!?\\s]*(.*)$`, "i"));
+  if (standalone) {
+    return (standalone[1] || "").trim();
   }
   return null;
 }
@@ -190,7 +202,7 @@ export function App() {
       setCalLoading(true);
       setCalError(null);
       api
-        .fetchCalendarEvents(14)
+        .fetchCalendarEvents(30)
         .then(setEvents)
         .catch((e) => setCalError(String(e)))
         .finally(() => setCalLoading(false));
@@ -221,7 +233,7 @@ export function App() {
     const refreshCal = () => {
       if (authStatus.connected) {
         api
-          .fetchCalendarEvents(14)
+          .fetchCalendarEvents(30)
           .then(setEvents)
           .catch(() => {});
       }
@@ -363,8 +375,9 @@ export function App() {
 
   // Build concise live context for Gemini Assistant
   const assistantContext = useMemo(() => {
+    const tzOffset = formatLocalTzOffset(now);
     const lines: string[] = [
-      `Current time: ${now.toLocaleString()}`,
+      `Current local date/time: ${now.toLocaleString()} (ISO date: ${dateKey}, timezone offset: ${tzOffset})`,
       `Family: ${settings.familyName}`,
       `City: ${settings.cityName}`,
     ];
@@ -418,6 +431,26 @@ export function App() {
         const label = act.label?.trim() || `${act.minutes}m Timer`;
         handleAddTimer(label, Math.round(act.minutes * 60));
         notes.push(`Started ${act.minutes}m ${label} timer`);
+      } else if (act.type === "add_event" && act.title?.trim() && act.start?.trim()) {
+        if (authStatus.connected) {
+          try {
+            const created = await api.createCalendarEvent({
+              title: act.title.trim(),
+              start: act.start.trim(),
+              end: act.end ?? null,
+              allDay: act.allDay ?? null,
+              location: act.location ?? null,
+              calendarName: act.calendarName || "Family",
+            });
+            notes.push(`Added "${created.title}" to ${created.calendarName} calendar`);
+            api
+              .fetchCalendarEvents(30)
+              .then(setEvents)
+              .catch(() => {});
+          } catch (err) {
+            notes.push(String(err));
+          }
+        }
       } else if (act.type === "add_task" && act.title?.trim()) {
         if (authStatus.connected) {
           try {
@@ -476,20 +509,42 @@ export function App() {
     if (!SpeechRec) return;
 
     let stopped = false;
+    let isRunning = false;
     let restartTimer: number | null = null;
+    let debounceTimer: number | null = null;
     const wakePhrase = settings.wakeWord || "Hey Darvis";
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let rec: any = null;
 
-    const startRec = () => {
+    const triggerWake = (cmd: string) => {
       if (stopped) return;
+      stopped = true;
+      isRunning = false;
+      if (debounceTimer) window.clearTimeout(debounceTimer);
+      try {
+        rec?.stop();
+      } catch {
+        // ignore
+      }
+      setWakeListening(false);
+      setFullscreenPhotos(false);
+      setAssistantInitialPrompt(cmd.length > 0 ? cmd : null);
+      setAssistantAutoVoice(cmd.length === 0);
+      setShowAssistant(true);
+    };
+
+    const startRec = () => {
+      if (stopped || isRunning) return;
       try {
         rec = new SpeechRec();
         rec.continuous = true;
         rec.interimResults = true;
         rec.lang = "en-US";
-        rec.onstart = () => setWakeListening(true);
+        rec.onstart = () => {
+          isRunning = true;
+          setWakeListening(true);
+        };
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         rec.onresult = (event: any) => {
           for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -497,44 +552,52 @@ export function App() {
             const text = res[0]?.transcript || "";
             const cmd = extractWakeCommand(text, wakePhrase);
             if (cmd !== null) {
-              // If user spoke a full command and it's final, send immediately; otherwise open & listen
-              if (cmd.length > 0 && !res.isFinal) continue;
-              stopped = true;
-              try {
-                rec.stop();
-              } catch {
-                // ignore
+              if (debounceTimer) window.clearTimeout(debounceTimer);
+              if (res.isFinal || cmd.length === 0) {
+                // Brief 700ms window to let trailing words arrive if user kept speaking
+                debounceTimer = window.setTimeout(() => triggerWake(cmd), cmd.length > 0 ? 150 : 700);
+              } else {
+                debounceTimer = window.setTimeout(() => triggerWake(cmd), 950);
               }
-              setWakeListening(false);
-              setFullscreenPhotos(false);
-              setAssistantInitialPrompt(cmd.length > 0 ? cmd : null);
-              setAssistantAutoVoice(cmd.length === 0);
-              setShowAssistant(true);
-              return;
             }
           }
         };
         rec.onerror = () => {
+          isRunning = false;
           setWakeListening(false);
         };
         rec.onend = () => {
+          isRunning = false;
           setWakeListening(false);
           if (!stopped) {
-            restartTimer = window.setTimeout(startRec, 1200);
+            restartTimer = window.setTimeout(startRec, 600);
           }
         };
         rec.start();
       } catch {
+        isRunning = false;
         setWakeListening(false);
       }
     };
 
     startRec();
+    // Watchdog: restart recognition if WebKit silently dropped it, or after user's first tap
+    const watchdog = window.setInterval(() => {
+      if (!stopped && !isRunning) startRec();
+    }, 12000);
+    const onFirstTap = () => {
+      if (!stopped && !isRunning) startRec();
+    };
+    window.addEventListener("pointerdown", onFirstTap);
 
     return () => {
       stopped = true;
+      isRunning = false;
       setWakeListening(false);
+      window.clearInterval(watchdog);
+      window.removeEventListener("pointerdown", onFirstTap);
       if (restartTimer) window.clearTimeout(restartTimer);
+      if (debounceTimer) window.clearTimeout(debounceTimer);
       try {
         rec?.stop();
       } catch {

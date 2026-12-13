@@ -69,6 +69,7 @@ pub fn run() {
             google_auth::disconnect_google,
             calendar::list_google_calendars,
             calendar::fetch_calendar_events,
+            calendar::create_calendar_event,
             tasks::list_google_task_lists,
             tasks::fetch_google_tasks,
             tasks::create_google_task,

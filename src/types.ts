@@ -51,11 +51,16 @@ export type ThemeId =
   | "sankranti";
 
 export interface AssistantAction {
-  type: "start_timer" | "add_task" | "set_theme" | "open_tab" | string;
+  type: "start_timer" | "add_event" | "add_task" | "set_theme" | "open_tab" | string;
   label?: string | null;
   minutes?: number | null;
   title?: string | null;
   notes?: string | null;
+  start?: string | null;
+  end?: string | null;
+  allDay?: boolean | null;
+  location?: string | null;
+  calendarName?: string | null;
   theme?: string | null;
   tab?: string | null;
 }
@@ -85,6 +90,7 @@ export interface AppSettings {
   aiVoiceEnabled: boolean;
   wakeWordEnabled: boolean;
   wakeWord: string;
+  geminiModel: string;
 }
 
 export interface AuthStatus {

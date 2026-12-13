@@ -293,6 +293,24 @@ export function SettingsModal({
                 />
               </div>
 
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Gemini Model
+                </label>
+                <select
+                  value={draft.geminiModel || "gemini-3.5-flash-lite"}
+                  onChange={(e) => setDraft({ ...draft, geminiModel: e.target.value })}
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-slate-100 text-sm focus:outline-none focus:border-violet-500"
+                >
+                  <option value="gemini-3.5-flash-lite">
+                    Gemini 3.5 Flash-Lite (Fastest · Recommended)
+                  </option>
+                  <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash-Lite</option>
+                  <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
+                  <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite</option>
+                </select>
+              </div>
+
               <div className="flex items-center justify-between p-4 rounded-2xl bg-slate-950/70 border border-slate-800">
                 <div>
                   <div className="text-sm font-semibold text-slate-100">Spoken Voice Replies</div>

@@ -7,11 +7,16 @@ use tauri::AppHandle;
 #[serde(rename_all = "camelCase")]
 pub struct AssistantAction {
     #[serde(rename = "type")]
-    pub action_type: String, // "start_timer" | "add_task" | "set_theme" | "open_tab"
+    pub action_type: String, // "start_timer" | "add_event" | "add_task" | "set_theme" | "open_tab"
     pub label: Option<String>,
     pub minutes: Option<u32>,
     pub title: Option<String>,
     pub notes: Option<String>,
+    pub start: Option<String>,
+    pub end: Option<String>,
+    pub all_day: Option<bool>,
+    pub location: Option<String>,
+    pub calendar_name: Option<String>,
     pub theme: Option<String>,
     pub tab: Option<String>,
 }
@@ -63,14 +68,24 @@ You MUST reply with ONLY valid JSON matching this schema (no markdown fences):
   "reply": "Your spoken/displayed answer to the family",
   "actions": [
     // Optional array of app actions to execute right now:
-    // { "type": "start_timer", "label": "Pasta", "minutes": 10 }
-    // { "type": "add_task", "title": "Milk", "notes": "2% gallon" }
-    // { "type": "set_theme", "theme": "christmas|diwali|fall|winter|summer|thanksgiving|dasara|sankranti|default|auto" }
-    // { "type": "open_tab", "tab": "calendar|tasks|chores|photos" }
+    // 1. Kitchen Timer:
+    //    { "type": "start_timer", "label": "Pasta", "minutes": 10 }
+    // 2. Calendar Event / Appointment (ALWAYS use this for events, appointments, meetings, practices, doctor visits; default calendarName is "Family"):
+    //    { "type": "add_event", "title": "Dentist", "start": "2026-12-14T15:00:00-06:00", "end": "2026-12-14T16:00:00-06:00", "allDay": false, "location": "", "calendarName": "Family" }
+    //    (For all-day events, use "allDay": true and "start": "YYYY-MM-DD", "end": "YYYY-MM-DD")
+    // 3. Reminder / Task / Grocery item (use this for reminders, to-dos, shopping/grocery items):
+    //    { "type": "add_task", "title": "Buy milk", "notes": "2% gallon" }
+    // 4. Switch Theme:
+    //    { "type": "set_theme", "theme": "christmas|diwali|fall|winter|summer|thanksgiving|dasara|sankranti|default|auto" }
+    // 5. Open Tab:
+    //    { "type": "open_tab", "tab": "calendar|tasks|chores|photos" }
   ]
 }
 
-Use the LIVE FAMILY CONTEXT provided to answer questions about their calendar, weather, timers, and kids' chores accurately. If no app action is requested, return "actions": []."#;
+IMPORTANT ROUTING RULES:
+- If the user asks to add an event, appointment, meeting, game, practice, or schedule something at a date/time -> use "add_event" with calendarName "Family" (unless they name a different calendar). Use the local timezone offset from LIVE FAMILY CONTEXT.
+- If the user asks to add a reminder, task, note, or grocery/shopping item -> use "add_task".
+- Use LIVE FAMILY CONTEXT to answer questions about their calendar, weather, timers, and kids' chores accurately. If no app action is requested, return "actions": []."#;
 
 fn pcm16_to_wav_data_url(pcm: &[u8], sample_rate: u32) -> String {
     let data_len = pcm.len() as u32;
@@ -199,7 +214,16 @@ pub async fn ask_assistant(
     });
 
     let client = reqwest::Client::new();
-    let models = ["gemini-2.5-flash", "gemini-2.0-flash"];
+    let preferred = settings.gemini_model.trim().to_string();
+    let mut models: Vec<String> = Vec::new();
+    if !preferred.is_empty() {
+        models.push(preferred);
+    }
+    for fallback in ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"] {
+        if !models.iter().any(|m| m == fallback) {
+            models.push(fallback.to_string());
+        }
+    }
     let mut last_err = String::new();
 
     for model in models {
