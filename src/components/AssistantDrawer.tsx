@@ -70,6 +70,37 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
+function encodeWavBlob(chunks: Float32Array[], sampleRate: number): Blob {
+  const totalLen = chunks.reduce((acc, c) => acc + c.length, 0);
+  const buffer = new ArrayBuffer(44 + totalLen * 2);
+  const view = new DataView(buffer);
+  const writeStr = (offset: number, s: string) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
+  };
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + totalLen * 2, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, totalLen * 2, true);
+  let offset = 44;
+  for (const chunk of chunks) {
+    for (let i = 0; i < chunk.length; i++) {
+      const s = Math.max(-1, Math.min(1, chunk[i]));
+      view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      offset += 2;
+    }
+  }
+  return new Blob([buffer], { type: "audio/wav" });
+}
+
 export function AssistantDrawer({
   assistantName,
   hasApiKey,
@@ -97,6 +128,10 @@ export function AssistantDrawer({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const speechRecRef = useRef<any>(null);
+  const wavCtxRef = useRef<AudioContext | null>(null);
+  const wavChunksRef = useRef<Float32Array[]>([]);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const autoHandledRef = useRef(false);
 
@@ -108,10 +143,12 @@ export function AssistantDrawer({
     return () => {
       try {
         window.speechSynthesis?.cancel();
+        speechRecRef.current?.stop();
       } catch {
         // ignore
       }
       streamRef.current?.getTracks().forEach((t) => t.stop());
+      void wavCtxRef.current?.close();
     };
   }, []);
 
@@ -182,8 +219,66 @@ export function AssistantDrawer({
       // ignore
     }
 
-    // Prefer native MediaRecorder -> direct audio to Gemini 2.5 Flash (works reliably in iPadOS WKWebView!)
-    if (navigator.mediaDevices && typeof MediaRecorder !== "undefined") {
+    // 1. Try native Web Speech API first (fast, live transcript, works in Safari & WKWebView)
+    const SpeechRec =
+      (
+        window as unknown as {
+          SpeechRecognition?: new () => unknown;
+          webkitSpeechRecognition?: new () => unknown;
+        }
+      ).SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => unknown })
+        .webkitSpeechRecognition;
+
+    if (SpeechRec) {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const rec: any = new SpeechRec();
+        rec.continuous = false;
+        rec.interimResults = true;
+        rec.lang = "en-US";
+        let finalTranscript = "";
+        rec.onstart = () => {
+          setRecording(true);
+          setVoiceStatus("Listening… speak now");
+        };
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        rec.onresult = (event: any) => {
+          let interim = "";
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const t = event.results[i][0]?.transcript || "";
+            if (event.results[i].isFinal) finalTranscript += t;
+            else interim += t;
+          }
+          const preview = (finalTranscript + interim).trim();
+          if (preview) setVoiceStatus(`"${preview}"`);
+        };
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        rec.onerror = (ev: any) => {
+          setRecording(false);
+          speechRecRef.current = null;
+          setVoiceStatus(`Speech error (${ev?.error || "unavailable"}). Try typing below.`);
+        };
+        rec.onend = () => {
+          setRecording(false);
+          speechRecRef.current = null;
+          const spoken = finalTranscript.trim();
+          if (spoken) {
+            void sendToGemini({ prompt: spoken, userBubbleText: `🎤 ${spoken}` });
+          } else {
+            setVoiceStatus("Didn't hear anything — tap the mic to try again.");
+          }
+        };
+        speechRecRef.current = rec;
+        rec.start();
+        return;
+      } catch {
+        // Fall through to MediaRecorder / WebAudio
+      }
+    }
+
+    // 2. Fallback: MediaRecorder -> direct audio to Gemini 2.5 Flash
+    if (navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined") {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         streamRef.current = stream;
@@ -221,12 +316,81 @@ export function AssistantDrawer({
         setVoiceStatus("Listening… tap Stop when finished");
         return;
       } catch (err) {
-        setVoiceStatus(`Mic unavailable (${String(err)}). You can type below instead.`);
+        setVoiceStatus(`Mic permission needed (${String(err)}).`);
         return;
       }
     }
 
-    setVoiceStatus("Microphone recording is not supported in this browser; please type below.");
+    // 3. Fallback: Web Audio API WAV recorder (works when MediaRecorder is missing in WKWebView)
+    if (navigator.mediaDevices?.getUserMedia) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        streamRef.current = stream;
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const ctx = new AudioCtx();
+        wavCtxRef.current = ctx;
+        wavChunksRef.current = [];
+        const src = ctx.createMediaStreamSource(stream);
+        const proc = ctx.createScriptProcessor(4096, 1, 1);
+        proc.onaudioprocess = (e) => {
+          const data = e.inputBuffer.getChannelData(0);
+          wavChunksRef.current.push(new Float32Array(data));
+        };
+        src.connect(proc);
+        proc.connect(ctx.destination);
+        setRecording(true);
+        setVoiceStatus("Listening… tap Stop when finished");
+        return;
+      } catch (err) {
+        setVoiceStatus(`Mic unavailable (${String(err)}).`);
+        return;
+      }
+    }
+
+    setVoiceStatus(
+      "Microphone API is blocked in this WebView — check macOS System Settings › Privacy › Microphone, or type below."
+    );
+  };
+
+  const stopVoice = async () => {
+    setRecording(false);
+    setVoiceStatus("Processing voice…");
+
+    if (speechRecRef.current) {
+      try {
+        speechRecRef.current.stop();
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
+    if (recorderRef.current && recorderRef.current.state !== "inactive") {
+      recorderRef.current.stop();
+      return;
+    }
+
+    if (wavCtxRef.current) {
+      const sampleRate = wavCtxRef.current.sampleRate;
+      await wavCtxRef.current.close().catch(() => {});
+      wavCtxRef.current = null;
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+      const wavBlob = encodeWavBlob(wavChunksRef.current, sampleRate);
+      wavChunksRef.current = [];
+      if (wavBlob.size < 1000) {
+        setVoiceStatus("Recording was too short — tap the mic and speak.");
+        return;
+      }
+      const b64 = await blobToBase64(wavBlob);
+      await sendToGemini({
+        audioBase64: b64,
+        audioMime: "audio/wav",
+        userBubbleText: "🎤 Voice request",
+      });
+    }
   };
 
   useEffect(() => {
@@ -242,14 +406,6 @@ export function AssistantDrawer({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasApiKey, initialPrompt, autoStartVoice]);
-
-  const stopVoice = () => {
-    setRecording(false);
-    setVoiceStatus("Processing voice…");
-    if (recorderRef.current && recorderRef.current.state !== "inactive") {
-      recorderRef.current.stop();
-    }
-  };
 
   return (
     <div
@@ -283,7 +439,11 @@ export function AssistantDrawer({
               className="p-2.5 rounded-2xl bg-slate-800 text-slate-200 hover:bg-slate-700"
               title={muted ? "Unmute Voice Replies" : "Mute Voice Replies"}
             >
-              {muted ? <VolumeX className="w-5 h-5 text-slate-400" /> : <Volume2 className="w-5 h-5 text-violet-300" />}
+              {muted ? (
+                <VolumeX className="w-5 h-5 text-slate-400" />
+              ) : (
+                <Volume2 className="w-5 h-5 text-violet-300" />
+              )}
             </button>
             <button
               onClick={onClose}
@@ -378,7 +538,7 @@ export function AssistantDrawer({
               )}
               <div className="flex items-center gap-2">
                 <button
-                  onClick={recording ? stopVoice : () => void startVoice()}
+                  onClick={recording ? () => void stopVoice() : () => void startVoice()}
                   disabled={busy}
                   className={`p-3.5 rounded-2xl font-semibold transition active:scale-95 shrink-0 ${
                     recording
@@ -394,7 +554,7 @@ export function AssistantDrawer({
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && void handleSendText()}
-                  placeholder="Ask anything or tap the mic to speak…"
+                  placeholder="Ask Darvis anything or tap the mic…"
                   className="flex-1 px-4 py-3 rounded-2xl bg-slate-900 border border-slate-800 text-slate-100 text-sm focus:outline-none focus:border-violet-500"
                 />
                 <button
