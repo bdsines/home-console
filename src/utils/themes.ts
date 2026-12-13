@@ -28,11 +28,12 @@ export const THEMES: Record<ConcreteThemeId, ThemeConfig> = {
     id: "christmas",
     name: "Christmas",
     emoji: "🎄",
-    greeting: "Merry Christmas",
-    swatch: "linear-gradient(135deg, #064e3b, #7f1d1d)",
-    bgStyle: "linear-gradient(145deg, #042f2e 0%, #0b291e 48%, #3b0d15 100%)",
-    topGlow: "rgba(251, 191, 36, 0.22)",
-    accentText: "text-emerald-300",
+    greeting: "Happy Holidays",
+    swatch: "linear-gradient(135deg, #15803d 0%, #b91c1c 55%, #f59e0b 100%)",
+    bgStyle:
+      "radial-gradient(circle at 12% 18%, rgba(220, 38, 38, 0.34), transparent 46%), radial-gradient(circle at 88% 14%, rgba(251, 191, 36, 0.24), transparent 42%), radial-gradient(circle at 80% 88%, rgba(185, 28, 28, 0.30), transparent 48%), linear-gradient(145deg, #063b2a 0%, #0d2b22 45%, #450a14 100%)",
+    topGlow: "rgba(251, 191, 36, 0.35)",
+    accentText: "text-amber-300",
     ambient: "snow",
   },
   diwali: {

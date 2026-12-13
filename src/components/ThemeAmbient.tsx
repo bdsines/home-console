@@ -42,6 +42,31 @@ export function ThemeAmbient({ theme }: Props) {
         />
       )}
 
+      {/* Festive holiday string lights along top edge for Christmas */}
+      {theme.id === "christmas" && (
+        <div className="absolute top-0 inset-x-0 flex justify-around px-6 pt-1 opacity-75">
+          {[
+            "bg-red-500 shadow-red-500/80",
+            "bg-amber-300 shadow-amber-300/80",
+            "bg-emerald-400 shadow-emerald-400/80",
+            "bg-sky-300 shadow-sky-300/80",
+            "bg-rose-500 shadow-rose-500/80",
+            "bg-yellow-300 shadow-yellow-300/80",
+            "bg-emerald-400 shadow-emerald-400/80",
+            "bg-red-500 shadow-red-500/80",
+            "bg-amber-300 shadow-amber-300/80",
+            "bg-sky-300 shadow-sky-300/80",
+            "bg-rose-500 shadow-rose-500/80",
+            "bg-emerald-400 shadow-emerald-400/80",
+          ].map((cls, i) => (
+            <span
+              key={i}
+              className={`w-2 h-2 rounded-full shadow-[0_0_12px_3px] ${cls}`}
+            />
+          ))}
+        </div>
+      )}
+
       {/* Subtle summer sun glow */}
       {theme.ambient === "sun" && (
         <div
