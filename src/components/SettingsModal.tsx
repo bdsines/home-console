@@ -337,6 +337,48 @@ export function SettingsModal({
                 />
               </div>
 
+              <div className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Screen Split (Calendar vs Photos)
+                  </label>
+                  <span className="text-xs font-semibold text-amber-300">
+                    {100 - (draft.photoFrameWidthPct ?? 66)}% Cal · {draft.photoFrameWidthPct ?? 66}% Photos
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { label: "Photo Focus (2/3)", pct: 66 },
+                    { label: "Balanced (1/2)", pct: 50 },
+                    { label: "Calendar Focus", pct: 35 },
+                  ].map((preset) => (
+                    <button
+                      key={preset.pct}
+                      type="button"
+                      onClick={() => setDraft({ ...draft, photoFrameWidthPct: preset.pct })}
+                      className={`px-3 py-2.5 rounded-xl text-xs font-semibold transition ${
+                        (draft.photoFrameWidthPct ?? 66) === preset.pct
+                          ? "bg-amber-400 text-slate-950"
+                          : "bg-slate-900 text-slate-300 border border-slate-800"
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="range"
+                  min={30}
+                  max={75}
+                  step={1}
+                  value={draft.photoFrameWidthPct ?? 66}
+                  onChange={(e) =>
+                    setDraft({ ...draft, photoFrameWidthPct: Number(e.target.value) })
+                  }
+                  className="w-full accent-amber-400"
+                />
+              </div>
+
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">

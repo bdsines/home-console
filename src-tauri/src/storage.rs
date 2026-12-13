@@ -16,6 +16,12 @@ pub struct AppSettings {
     pub idle_screensaver_min: u64,
     pub night_dim_start: String, // "22:30"
     pub night_dim_end: String,   // "06:30"
+    #[serde(default = "default_photo_frame_width_pct")]
+    pub photo_frame_width_pct: u8, // 30..=75, default 66 (2/3 photos, 1/3 calendar)
+}
+
+fn default_photo_frame_width_pct() -> u8 {
+    66
 }
 
 impl Default for AppSettings {
@@ -31,6 +37,7 @@ impl Default for AppSettings {
             idle_screensaver_min: 5,
             night_dim_start: "22:30".to_string(),
             night_dim_end: "06:30".to_string(),
+            photo_frame_width_pct: 66,
         }
     }
 }

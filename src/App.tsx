@@ -20,6 +20,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   idleScreensaverMin: 5,
   nightDimStart: "22:30",
   nightDimEnd: "06:30",
+  photoFrameWidthPct: 66,
 };
 
 function isWithinNightWindow(now: Date, startHHMM: string, endHHMM: string): boolean {
@@ -50,6 +51,7 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showPicker, setShowPicker] = useState(false);
   const [fullscreenPhotos, setFullscreenPhotos] = useState(false);
+  const [fullscreenCalendar, setFullscreenCalendar] = useState(false);
   const [manualNightDim, setManualNightDim] = useState<boolean | null>(null);
 
   const idleTimerRef = useRef<number | null>(null);
@@ -236,19 +238,30 @@ export function App() {
         </div>
       </header>
 
-      {/* Main 2-Column Kitchen Grid (optimized for 4:3 iPad landscape) */}
-      <main className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-7 min-h-0 h-full">
+      {/* Main 2-Column Kitchen Grid (configurable split, default 1/3 Calendar · 2/3 Photos) */}
+      <main className="flex-1 min-h-0 flex flex-col md:flex-row gap-4">
+        <div
+          className="min-h-0 h-full min-w-0"
+          style={{
+            flex: `${100 - Math.min(75, Math.max(30, settings.photoFrameWidthPct ?? 66))} 1 0%`,
+          }}
+        >
           <CalendarPanel
             events={events}
             connected={authStatus.connected}
             loading={calLoading}
             error={calError}
             onOpenSettings={() => setShowSettings(true)}
+            onToggleFullscreen={() => setFullscreenCalendar(true)}
           />
         </div>
 
-        <div className="lg:col-span-5 min-h-0 h-full flex flex-col gap-4">
+        <div
+          className="min-h-0 h-full min-w-0 flex flex-col gap-4"
+          style={{
+            flex: `${Math.min(75, Math.max(30, settings.photoFrameWidthPct ?? 66))} 1 0%`,
+          }}
+        >
           <PhotoFrame
             photos={photos}
             intervalSec={settings.slideshowIntervalSec}
@@ -261,6 +274,22 @@ export function App() {
           <WeatherStrip weather={weather} cityName={settings.cityName} loading={weatherLoading} />
         </div>
       </main>
+
+      {/* Fullscreen Calendar */}
+      {fullscreenCalendar && (
+        <CalendarPanel
+          fullscreen
+          events={events}
+          connected={authStatus.connected}
+          loading={calLoading}
+          error={calError}
+          onOpenSettings={() => {
+            setFullscreenCalendar(false);
+            setShowSettings(true);
+          }}
+          onToggleFullscreen={() => setFullscreenCalendar(false)}
+        />
+      )}
 
       {/* Fullscreen Photo Frame / Screensaver */}
       {fullscreenPhotos && (

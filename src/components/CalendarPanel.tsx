@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Calendar as CalendarIcon, MapPin, Settings } from "lucide-react";
+import { Calendar as CalendarIcon, MapPin, Maximize2, Minimize2, Settings } from "lucide-react";
 import type { CalendarEvent } from "../types";
 
 interface Props {
@@ -8,6 +8,8 @@ interface Props {
   loading: boolean;
   error: string | null;
   onOpenSettings: () => void;
+  fullscreen?: boolean;
+  onToggleFullscreen?: () => void;
 }
 
 function parseEventDate(start: string, allDay: boolean): Date {
@@ -47,7 +49,15 @@ function formatTimeRange(ev: CalendarEvent): string {
   return `${s.toLocaleTimeString(undefined, opts)} – ${e.toLocaleTimeString(undefined, opts)}`;
 }
 
-export function CalendarPanel({ events, connected, loading, error, onOpenSettings }: Props) {
+export function CalendarPanel({
+  events,
+  connected,
+  loading,
+  error,
+  onOpenSettings,
+  fullscreen = false,
+  onToggleFullscreen,
+}: Props) {
   const [view, setView] = useState<"agenda" | "week">("agenda");
 
   const grouped = useMemo(() => {
@@ -80,42 +90,59 @@ export function CalendarPanel({ events, connected, loading, error, onOpenSetting
     return days;
   }, [grouped]);
 
-  return (
+  const content = (
     <section className="flex flex-col h-full bg-slate-900/75 border border-slate-800/80 rounded-3xl overflow-hidden backdrop-blur-md">
-      <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800/80">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-sky-500/15 text-sky-400 flex items-center justify-center">
-            <CalendarIcon className="w-5 h-5" />
+      <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 border-b border-slate-800/80">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-2xl bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
+            <CalendarIcon className="w-4 h-4" />
           </div>
-          <div>
-            <h2 className="text-xl font-semibold tracking-tight text-slate-100">Family Calendar</h2>
-            <p className="text-xs text-slate-400">
-              {loading ? "Syncing Google Calendar…" : `${events.length} upcoming events`}
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-semibold tracking-tight text-slate-100 truncate">
+              Calendar
+            </h2>
+            <p className="text-[11px] text-slate-400 truncate">
+              {loading ? "Syncing…" : `${events.length} upcoming`}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1 bg-slate-950/70 p-1 rounded-2xl border border-slate-800">
-          <button
-            onClick={() => setView("agenda")}
-            className={`px-4 py-2 rounded-xl text-sm font-medium transition ${
-              view === "agenda"
-                ? "bg-sky-500 text-slate-950 shadow-sm"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            Agenda
-          </button>
-          <button
-            onClick={() => setView("week")}
-            className={`px-4 py-2 rounded-xl text-sm font-medium transition ${
-              view === "week"
-                ? "bg-sky-500 text-slate-950 shadow-sm"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            7 Days
-          </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-0.5 bg-slate-950/70 p-1 rounded-xl border border-slate-800">
+            <button
+              onClick={() => setView("agenda")}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition ${
+                view === "agenda"
+                  ? "bg-sky-500 text-slate-950 shadow-sm"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Agenda
+            </button>
+            <button
+              onClick={() => setView("week")}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition ${
+                view === "week"
+                  ? "bg-sky-500 text-slate-950 shadow-sm"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              7d
+            </button>
+          </div>
+          {onToggleFullscreen && (
+            <button
+              onClick={onToggleFullscreen}
+              className="p-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 transition active:scale-95"
+              title={fullscreen ? "Exit Fullscreen Calendar" : "Expand Calendar"}
+            >
+              {fullscreen ? (
+                <Minimize2 className="w-4 h-4" />
+              ) : (
+                <Maximize2 className="w-4 h-4" />
+              )}
+            </button>
+          )}
         </div>
       </div>
 
@@ -258,4 +285,14 @@ export function CalendarPanel({ events, connected, loading, error, onOpenSetting
       </div>
     </section>
   );
+
+  if (fullscreen) {
+    return (
+      <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-md p-4 sm:p-6">
+        {content}
+      </div>
+    );
+  }
+
+  return content;
 }

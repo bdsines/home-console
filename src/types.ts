@@ -9,6 +9,7 @@ export interface AppSettings {
   idleScreensaverMin: number;
   nightDimStart: string;
   nightDimEnd: string;
+  photoFrameWidthPct: number;
 }
 
 export interface AuthStatus {
