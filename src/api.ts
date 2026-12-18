@@ -9,6 +9,8 @@ import type {
   CalendarInfo,
   ChoresProgress,
   CitySearchResult,
+  ICloudStatus,
+  IcalFeedPreview,
   OAuthStartResult,
   PickerSession,
   TaskItem,
@@ -28,6 +30,12 @@ export const api = {
   disconnectGoogle: () => invoke<void>("disconnect_google"),
 
   listGoogleCalendars: () => invoke<CalendarInfo[]>("list_google_calendars"),
+  testIcalFeed: (url: string) => invoke<IcalFeedPreview>("test_ical_feed", { url }),
+  getICloudStatus: () => invoke<ICloudStatus>("get_icloud_status"),
+  connectICloud: (appleId: string, appPassword: string) =>
+    invoke<CalendarInfo[]>("connect_icloud", { appleId, appPassword }),
+  disconnectICloud: () => invoke<void>("disconnect_icloud"),
+  listICloudCalendars: () => invoke<CalendarInfo[]>("list_icloud_calendars"),
   fetchCalendarEvents: (daysAhead = 30) =>
     invoke<CalendarEvent[]>("fetch_calendar_events", { daysAhead }),
   createCalendarEvent: (params: {

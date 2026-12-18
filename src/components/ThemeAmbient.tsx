@@ -15,8 +15,6 @@ const PARTICLES = [
 ];
 
 export function ThemeAmbient({ theme }: Props) {
-  if (theme.ambient === "none" && !theme.topGlow) return null;
-
   const glyph =
     theme.ambient === "snow"
       ? "❄"
@@ -32,7 +30,21 @@ export function ThemeAmbient({ theme }: Props) {
 
   return (
     <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
-      {/* Subtle top-edge festive glow */}
+      {/* Liquid Glass drifting light orbs behind translucent panels */}
+      <div
+        className="liquid-orb-1 absolute -top-24 -left-20 w-[420px] h-[420px] rounded-full blur-3xl opacity-75"
+        style={{
+          background: `radial-gradient(circle, ${theme.orbPrimary}, transparent 68%)`,
+        }}
+      />
+      <div
+        className="liquid-orb-2 absolute -bottom-28 -right-20 w-[460px] h-[460px] rounded-full blur-3xl opacity-70"
+        style={{
+          background: `radial-gradient(circle, ${theme.orbSecondary}, transparent 68%)`,
+        }}
+      />
+
+      {/* Subtle top-edge ambient glow */}
       {theme.topGlow && (
         <div
           className="absolute -top-24 inset-x-0 h-56 blur-3xl opacity-80"

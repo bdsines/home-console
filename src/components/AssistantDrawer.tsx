@@ -527,22 +527,22 @@ export function AssistantDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 sm:p-6"
+      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xl flex items-center justify-center p-4 sm:p-6"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl h-[84vh] flex flex-col bg-slate-900 border border-slate-700/80 rounded-3xl overflow-hidden shadow-2xl"
+        className="w-full max-w-2xl h-[84vh] flex flex-col glass-modal rounded-3xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-white/15">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-2xl bg-violet-500/20 text-violet-300 flex items-center justify-center">
+            <div className="w-9 h-9 rounded-2xl bg-violet-400/25 border border-violet-300/35 text-violet-200 flex items-center justify-center">
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-slate-100">{assistantName}</h2>
-              <p className="text-[11px] text-slate-400">Powered by Gemini · Natural Voice &amp; Actions</p>
+              <h2 className="text-lg font-bold text-white">{assistantName}</h2>
+              <p className="text-[11px] text-white/60">Powered by Gemini · Natural Voice &amp; Actions</p>
             </div>
           </div>
 
@@ -554,18 +554,18 @@ export function AssistantDrawer({
                   return !m;
                 });
               }}
-              className="p-2.5 rounded-2xl bg-slate-800 text-slate-200 hover:bg-slate-700"
+              className="p-2.5 rounded-2xl glass-pill text-white"
               title={muted ? "Unmute Voice Replies" : "Mute Voice Replies"}
             >
               {muted ? (
-                <VolumeX className="w-5 h-5 text-slate-400" />
+                <VolumeX className="w-5 h-5 text-white/55" />
               ) : (
-                <Volume2 className="w-5 h-5 text-violet-300" />
+                <Volume2 className="w-5 h-5 text-violet-200" />
               )}
             </button>
             <button
               onClick={onClose}
-              className="p-2.5 rounded-2xl bg-slate-800 text-slate-300 hover:bg-slate-700"
+              className="p-2.5 rounded-2xl glass-pill text-white"
             >
               <X className="w-5 h-5" />
             </button>
@@ -603,8 +603,8 @@ export function AssistantDrawer({
                   <div
                     className={`max-w-[84%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                       m.role === "user"
-                        ? "bg-violet-500 text-white font-medium"
-                        : "bg-slate-950/80 border border-slate-800 text-slate-100"
+                        ? "glass-active-violet text-white font-medium"
+                        : "glass-card text-white"
                     }`}
                   >
                     <p className="whitespace-pre-wrap">{m.text}</p>
@@ -642,7 +642,7 @@ export function AssistantDrawer({
                   key={s}
                   onClick={() => void handleSendText(s)}
                   disabled={busy}
-                  className="px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 text-xs font-medium whitespace-nowrap shrink-0 transition"
+                  className="px-3 py-1.5 rounded-xl glass-pill text-white/85 text-xs font-medium whitespace-nowrap shrink-0 transition"
                 >
                   {s}
                 </button>
@@ -650,9 +650,9 @@ export function AssistantDrawer({
             </div>
 
             {/* Voice + Text Controls */}
-            <div className="p-4 border-t border-slate-800 bg-slate-950/60 space-y-2">
+            <div className="p-4 border-t border-white/15 bg-white/5 space-y-2">
               {voiceStatus && (
-                <div className="text-center text-xs font-medium text-violet-300">{voiceStatus}</div>
+                <div className="text-center text-xs font-medium text-violet-200">{voiceStatus}</div>
               )}
               <div className="flex items-center gap-2">
                 <button
@@ -661,7 +661,7 @@ export function AssistantDrawer({
                   className={`p-3.5 rounded-2xl font-semibold transition active:scale-95 shrink-0 ${
                     recording
                       ? "bg-rose-500 text-white animate-pulse"
-                      : "bg-violet-500 hover:bg-violet-400 text-white"
+                      : "glass-active-violet text-white"
                   }`}
                   title={recording ? "Stop Recording" : "Tap to Speak"}
                 >
@@ -673,12 +673,12 @@ export function AssistantDrawer({
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && void handleSendText()}
                   placeholder={`Ask ${assistantName} anything or tap the mic…`}
-                  className="flex-1 px-4 py-3 rounded-2xl bg-slate-900 border border-slate-800 text-slate-100 text-sm focus:outline-none focus:border-violet-500"
+                  className="flex-1 px-4 py-3 rounded-2xl glass-input text-white placeholder:text-white/45 text-sm"
                 />
                 <button
                   onClick={() => void handleSendText()}
                   disabled={busy || !input.trim()}
-                  className="p-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-100 disabled:opacity-40 active:scale-95 shrink-0"
+                  className="p-3.5 rounded-2xl glass-pill text-white disabled:opacity-40 active:scale-95 shrink-0"
                   aria-label="Send"
                 >
                   <Send className="w-5 h-5" />

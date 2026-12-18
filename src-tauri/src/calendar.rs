@@ -1,8 +1,18 @@
 use crate::google_auth::get_valid_access_token;
+use crate::ical;
+use crate::icloud_caldav;
 use crate::storage;
 use chrono::{Duration, Utc};
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IcalFeedPreview {
+    pub normalized_url: String,
+    pub calendar_name: Option<String>,
+    pub upcoming_count: usize,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -105,95 +115,186 @@ pub async fn list_google_calendars(app: AppHandle) -> Result<Vec<CalendarInfo>, 
 }
 
 #[tauri::command]
+pub async fn test_ical_feed(url: String) -> Result<IcalFeedPreview, String> {
+    let normalized_url = ical::normalize_ical_url(&url)?;
+    let raw = ical::fetch_ical_text(&normalized_url).await?;
+    let now = Utc::now();
+    let parsed = ical::parse_ical_events(
+        &raw,
+        "preview",
+        "",
+        "#38bdf8",
+        now - Duration::hours(24),
+        now + Duration::days(30),
+    );
+    Ok(IcalFeedPreview {
+        normalized_url,
+        calendar_name: parsed.calendar_name,
+        upcoming_count: parsed.events.len(),
+    })
+}
+
+#[tauri::command]
 pub async fn fetch_calendar_events(
     app: AppHandle,
     days_ahead: Option<i64>,
 ) -> Result<Vec<CalendarEvent>, String> {
-    let token = get_valid_access_token(&app).await?;
     let settings = storage::load_settings(&app)?;
-    let calendars = list_google_calendars(app.clone()).await?;
-
-    let selected: Vec<CalendarInfo> = if settings.enabled_calendar_ids.is_empty() {
-        calendars
-    } else {
-        calendars
-            .into_iter()
-            .filter(|c| settings.enabled_calendar_ids.contains(&c.id))
-            .collect()
-    };
-
-    // Look back 24h and ahead 30 days by default so all multi-day and upcoming events are included
     let now = Utc::now();
-    let time_min = (now - Duration::hours(24)).to_rfc3339();
-    let time_max = (now + Duration::days(days_ahead.unwrap_or(30))).to_rfc3339();
+    let window_start = now - Duration::hours(24);
+    let window_end = now + Duration::days(days_ahead.unwrap_or(30));
+    let time_min = window_start.to_rfc3339();
+    let time_max = window_end.to_rfc3339();
 
-    let client = reqwest::Client::new();
     let mut all_events = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    let mut had_source = false;
 
-    for cal in selected {
-        let encoded_id = url::form_urlencoded::byte_serialize(cal.id.as_bytes()).collect::<String>();
-        let url = format!("https://www.googleapis.com/calendar/v3/calendars/{encoded_id}/events");
-
-        let mut page_token: Option<String> = None;
-        loop {
-            let mut req = client
-                .get(&url)
-                .bearer_auth(&token)
-                .query(&[
-                    ("timeMin", time_min.as_str()),
-                    ("timeMax", time_max.as_str()),
-                    ("singleEvents", "true"),
-                    ("orderBy", "startTime"),
-                    ("showDeleted", "false"),
-                    ("maxResults", "250"),
-                ]);
-
-            if let Some(ref pt) = page_token {
-                req = req.query(&[("pageToken", pt.as_str())]);
-            }
-
-            let Ok(resp) = req.send().await else { break };
-            if !resp.status().is_success() {
-                break;
-            }
-
-            let Ok(parsed) = resp.json::<GEventsResponse>().await else {
-                break;
-            };
-
-            for ev in parsed.items.unwrap_or_default() {
-                if ev.status.as_deref() == Some("cancelled") {
-                    continue;
-                }
-                let Some(start_obj) = ev.start else { continue };
-                let (start, all_day) = match (start_obj.date_time, start_obj.date) {
-                    (Some(dt), _) => (dt, false),
-                    (None, Some(d)) => (d, true),
-                    _ => continue,
+    // 1. Fetch Google Calendar events if Google account is connected
+    if let Ok(token) = get_valid_access_token(&app).await {
+        had_source = true;
+        match list_google_calendars(app.clone()).await {
+            Ok(calendars) => {
+                let selected: Vec<CalendarInfo> = if settings.enabled_calendar_ids.is_empty() {
+                    calendars
+                } else {
+                    calendars
+                        .into_iter()
+                        .filter(|c| settings.enabled_calendar_ids.contains(&c.id))
+                        .collect()
                 };
-                let end = ev
-                    .end
-                    .and_then(|e| e.date_time.or(e.date))
-                    .unwrap_or_else(|| start.clone());
 
-                all_events.push(CalendarEvent {
-                    id: ev.id.unwrap_or_else(|| format!("{}-{}", cal.id, start)),
-                    calendar_id: cal.id.clone(),
-                    calendar_name: cal.summary.clone(),
-                    color: cal.background_color.clone(),
-                    title: ev.summary.unwrap_or_else(|| "(No title)".to_string()),
-                    location: ev.location,
-                    start,
-                    end,
-                    all_day,
-                });
+                let client = reqwest::Client::new();
+
+                for cal in selected {
+                    let encoded_id = url::form_urlencoded::byte_serialize(cal.id.as_bytes())
+                        .collect::<String>();
+                    let url = format!(
+                        "https://www.googleapis.com/calendar/v3/calendars/{encoded_id}/events"
+                    );
+
+                    let mut page_token: Option<String> = None;
+                    loop {
+                        let mut req = client
+                            .get(&url)
+                            .bearer_auth(&token)
+                            .query(&[
+                                ("timeMin", time_min.as_str()),
+                                ("timeMax", time_max.as_str()),
+                                ("singleEvents", "true"),
+                                ("orderBy", "startTime"),
+                                ("showDeleted", "false"),
+                                ("maxResults", "250"),
+                            ]);
+
+                        if let Some(ref pt) = page_token {
+                            req = req.query(&[("pageToken", pt.as_str())]);
+                        }
+
+                        let Ok(resp) = req.send().await else { break };
+                        if !resp.status().is_success() {
+                            break;
+                        }
+
+                        let Ok(parsed) = resp.json::<GEventsResponse>().await else {
+                            break;
+                        };
+
+                        for ev in parsed.items.unwrap_or_default() {
+                            if ev.status.as_deref() == Some("cancelled") {
+                                continue;
+                            }
+                            let Some(start_obj) = ev.start else { continue };
+                            let (start, all_day) = match (start_obj.date_time, start_obj.date) {
+                                (Some(dt), _) => (dt, false),
+                                (None, Some(d)) => (d, true),
+                                _ => continue,
+                            };
+                            let end = ev
+                                .end
+                                .and_then(|e| e.date_time.or(e.date))
+                                .unwrap_or_else(|| start.clone());
+
+                            all_events.push(CalendarEvent {
+                                id: ev.id.unwrap_or_else(|| format!("{}-{}", cal.id, start)),
+                                calendar_id: cal.id.clone(),
+                                calendar_name: cal.summary.clone(),
+                                color: cal.background_color.clone(),
+                                title: ev.summary.unwrap_or_else(|| "(No title)".to_string()),
+                                location: ev.location,
+                                start,
+                                end,
+                                all_day,
+                            });
+                        }
+
+                        page_token = parsed.next_page_token;
+                        if page_token.is_none() {
+                            break;
+                        }
+                    }
+                }
             }
+            Err(e) => errors.push(e),
+        }
+    }
 
-            page_token = parsed.next_page_token;
-            if page_token.is_none() {
-                break;
+    // 2. Fetch enabled iCalendar (.ics / webcal://) feeds concurrently
+    let enabled_feeds: Vec<_> = settings
+        .ical_feeds
+        .into_iter()
+        .filter(|f| f.enabled && !f.url.trim().is_empty())
+        .collect();
+
+    if !enabled_feeds.is_empty() {
+        had_source = true;
+        let mut set = tokio::task::JoinSet::new();
+        for feed in enabled_feeds {
+            set.spawn(async move {
+                let raw = ical::fetch_ical_text(&feed.url).await?;
+                let parsed = ical::parse_ical_events(
+                    &raw,
+                    &feed.id,
+                    &feed.name,
+                    &feed.color,
+                    window_start,
+                    window_end,
+                );
+                Ok::<Vec<CalendarEvent>, String>(parsed.events)
+            });
+        }
+
+        while let Some(res) = set.join_next().await {
+            match res {
+                Ok(Ok(mut evs)) => all_events.append(&mut evs),
+                Ok(Err(e)) => errors.push(e),
+                Err(e) => errors.push(format!("iCalendar task failed: {e}")),
             }
         }
+    }
+
+    // 3. Fetch private iCloud CalDAV calendars if connected
+    if let Ok(Some(_)) = storage::load_icloud_credentials(&app) {
+        had_source = true;
+        match icloud_caldav::fetch_icloud_events(
+            &app,
+            &settings.enabled_icloud_calendar_ids,
+            window_start,
+            window_end,
+        )
+        .await
+        {
+            Ok(mut evs) => all_events.append(&mut evs),
+            Err(e) => errors.push(e),
+        }
+    }
+
+    if !had_source {
+        return Ok(Vec::new());
+    }
+
+    if all_events.is_empty() && !errors.is_empty() {
+        return Err(errors.join(" · "));
     }
 
     all_events.sort_by(|a, b| a.start.cmp(&b.start));

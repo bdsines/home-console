@@ -139,31 +139,31 @@ export function TasksPanel({
   const completedCount = tasks.filter((t) => t.completed).length;
 
   const content = (
-    <section className="flex flex-col h-full bg-slate-900/75 border border-slate-800/80 rounded-3xl overflow-hidden backdrop-blur-md">
+    <section className="flex flex-col h-full glass-panel rounded-3xl overflow-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 border-b border-slate-800/80">
+      <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 border-b border-white/15">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-2xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-2xl bg-emerald-400/20 border border-emerald-300/30 text-emerald-200 flex items-center justify-center shrink-0">
             <CheckSquare className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <h2 className="text-base sm:text-lg font-semibold tracking-tight text-slate-100 truncate">
+            <h2 className="text-base sm:text-lg font-semibold tracking-tight text-white truncate">
               Tasks &amp; Notes
             </h2>
-            <p className="text-[11px] text-slate-400 truncate">
+            <p className="text-[11px] text-white/60 truncate">
               {loading ? "Syncing Google Tasks…" : `${tasks.length - completedCount} open`}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <div className="flex items-center gap-0.5 bg-slate-950/70 p-1 rounded-xl border border-slate-800">
+          <div className="flex items-center gap-0.5 bg-white/8 p-1 rounded-xl border border-white/15">
             <button
               onClick={() => setView("list")}
               className={`p-1.5 rounded-lg transition ${
                 view === "list"
-                  ? "bg-emerald-500 text-slate-950"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "glass-active-emerald text-slate-950"
+                  : "text-white/70 hover:text-white"
               }`}
               title="List View"
             >
@@ -173,8 +173,8 @@ export function TasksPanel({
               onClick={() => setView("sticky")}
               className={`p-1.5 rounded-lg transition ${
                 view === "sticky"
-                  ? "bg-amber-400 text-slate-950"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "glass-active-amber text-slate-950"
+                  : "text-white/70 hover:text-white"
               }`}
               title="Sticky Notes View"
             >
@@ -185,7 +185,7 @@ export function TasksPanel({
           {onToggleFullscreen && (
             <button
               onClick={onToggleFullscreen}
-              className="p-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 transition active:scale-95"
+              className="p-2 rounded-xl glass-pill text-white/90 transition active:scale-95"
               title={fullscreen ? "Minimize Tasks" : "Expand Tasks"}
             >
               {fullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
@@ -203,8 +203,8 @@ export function TasksPanel({
               onClick={() => setActiveListId(l.id)}
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
                 activeListId === l.id
-                  ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-                  : "bg-slate-950/60 text-slate-400 border border-slate-800"
+                  ? "bg-emerald-400/25 text-emerald-100 border border-emerald-300/45"
+                  : "glass-card text-white/70 hover:text-white"
               }`}
             >
               {l.title}
@@ -223,11 +223,11 @@ export function TasksPanel({
               onChange={(e) => setNewTitle(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && void handleAdd()}
               placeholder={view === "sticky" ? "Add a sticky note…" : "Add task or grocery item…"}
-              className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-100 text-sm focus:outline-none focus:border-emerald-500"
+              className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl glass-input text-white placeholder:text-white/45 text-sm"
             />
             <button
               onClick={() => void handleAdd()}
-              className="px-3.5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm active:scale-95"
+              className="px-3.5 py-2.5 rounded-xl glass-active-emerald text-slate-950 font-semibold text-sm active:scale-95 transition"
               aria-label="Add task"
             >
               <Plus className="w-4 h-4" />
@@ -240,7 +240,7 @@ export function TasksPanel({
               onChange={(e) => setNewNotes(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && void handleAdd()}
               placeholder="Optional note details…"
-              className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-slate-300 text-xs focus:outline-none focus:border-amber-400"
+              className="w-full px-3.5 py-2 rounded-xl glass-input text-white/90 placeholder:text-white/45 text-xs"
             />
           )}
         </div>
@@ -250,22 +250,22 @@ export function TasksPanel({
       <div className="flex-1 overflow-y-auto no-scrollbar p-4">
         {!connected ? (
           <div className="h-full flex flex-col items-center justify-center text-center px-4 gap-3">
-            <p className="text-sm text-slate-400">
+            <p className="text-sm text-white/70">
               Sign in with Google in Settings to sync your Google Tasks &amp; Sticky Notes.
             </p>
             <button
               onClick={onOpenSettings}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-500 text-slate-950 font-semibold text-sm"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl glass-active-emerald text-slate-950 font-semibold text-sm"
             >
               <Settings className="w-4 h-4" /> Open Settings
             </button>
           </div>
         ) : error ? (
-          <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-xs leading-relaxed">
+          <div className="p-3.5 rounded-2xl bg-rose-500/15 border border-rose-400/35 text-rose-100 text-xs leading-relaxed">
             {error}
           </div>
         ) : visibleTasks.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-slate-500 text-sm">
+          <div className="h-full flex items-center justify-center text-white/55 text-sm">
             All caught up! Add an item above.
           </div>
         ) : view === "list" ? (
@@ -273,14 +273,14 @@ export function TasksPanel({
             {visibleTasks.map((t) => (
               <div
                 key={t.id}
-                className="flex items-start gap-3 p-3 rounded-2xl bg-slate-950/60 border border-slate-800/70"
+                className="flex items-start gap-3 p-3 rounded-2xl glass-card"
               >
                 <button
                   onClick={() => void handleToggle(t)}
                   className={`mt-0.5 w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 transition active:scale-90 ${
                     t.completed
-                      ? "bg-emerald-500 border-emerald-400 text-slate-950"
-                      : "border-slate-600 hover:border-emerald-400"
+                      ? "bg-emerald-400 border-emerald-300 text-slate-950"
+                      : "border-white/35 hover:border-emerald-300"
                   }`}
                 >
                   {t.completed && <Check className="w-4 h-4 stroke-[3]" />}
@@ -288,18 +288,18 @@ export function TasksPanel({
                 <div className="min-w-0 flex-1">
                   <div
                     className={`text-sm font-medium leading-snug ${
-                      t.completed ? "line-through text-slate-500" : "text-slate-100"
+                      t.completed ? "line-through text-white/45" : "text-white"
                     }`}
                   >
                     {t.title}
                   </div>
                   {t.notes && (
-                    <div className="text-xs text-slate-400 mt-0.5 line-clamp-2">{t.notes}</div>
+                    <div className="text-xs text-white/65 mt-0.5 line-clamp-2">{t.notes}</div>
                   )}
                 </div>
                 <button
                   onClick={() => void handleDelete(t.id)}
-                  className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 active:scale-90"
+                  className="p-1.5 rounded-lg text-white/45 hover:text-rose-300 active:scale-90"
                   aria-label="Delete task"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -356,10 +356,10 @@ export function TasksPanel({
 
       {/* Footer toggle for completed items */}
       {connected && completedCount > 0 && (
-        <div className="px-4 py-2.5 border-t border-slate-800/70 flex justify-end">
+        <div className="px-4 py-2.5 border-t border-white/15 flex justify-end">
           <button
             onClick={() => setShowCompleted((s) => !s)}
-            className="text-xs font-medium text-slate-400 hover:text-slate-200"
+            className="text-xs font-medium text-white/65 hover:text-white"
           >
             {showCompleted ? "Hide" : "Show"} completed ({completedCount})
           </button>
@@ -370,7 +370,7 @@ export function TasksPanel({
 
   if (fullscreen) {
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-md p-4 sm:p-6">
+      <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xl p-4 sm:p-6">
         {content}
       </div>
     );

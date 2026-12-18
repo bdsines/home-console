@@ -6,6 +6,21 @@ use tauri::{AppHandle, Manager};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct IcalFeed {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub color: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct KidProfile {
     pub id: String,
     pub name: String,
@@ -37,6 +52,10 @@ pub struct AppSettings {
     pub longitude: f64,
     pub temp_unit: String, // "fahrenheit" | "celsius"
     pub enabled_calendar_ids: Vec<String>,
+    #[serde(default)]
+    pub enabled_icloud_calendar_ids: Vec<String>,
+    #[serde(default)]
+    pub ical_feeds: Vec<IcalFeed>,
     pub slideshow_interval_sec: u64,
     pub idle_screensaver_min: u64,
     pub night_dim_start: String, // "22:30"
@@ -138,6 +157,8 @@ impl Default for AppSettings {
             longitude: -87.6298,
             temp_unit: "fahrenheit".to_string(),
             enabled_calendar_ids: Vec::new(),
+            enabled_icloud_calendar_ids: Vec::new(),
+            ical_feeds: Vec::new(),
             slideshow_interval_sec: 15,
             idle_screensaver_min: 5,
             night_dim_start: "22:30".to_string(),
@@ -161,6 +182,15 @@ pub struct GoogleTokens {
     pub access_token: String,
     pub refresh_token: Option<String>,
     pub expires_at: i64, // unix timestamp (seconds)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ICloudCredentials {
+    pub apple_id: String,
+    pub app_password: String,
+    #[serde(default)]
+    pub calendar_home_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -224,6 +254,31 @@ pub fn clear_tokens(app: &AppHandle) -> Result<(), String> {
     let path = data_dir(app)?.join("google_tokens.json");
     if path.exists() {
         fs::remove_file(path).map_err(|e| format!("Remove tokens failed: {e}"))?;
+    }
+    Ok(())
+}
+
+pub fn load_icloud_credentials(app: &AppHandle) -> Result<Option<ICloudCredentials>, String> {
+    let path = data_dir(app)?.join("icloud_auth.json");
+    if !path.exists() {
+        return Ok(None);
+    }
+    let raw = fs::read_to_string(&path).map_err(|e| format!("Read iCloud auth failed: {e}"))?;
+    let creds: ICloudCredentials =
+        serde_json::from_str(&raw).map_err(|e| format!("Parse iCloud auth failed: {e}"))?;
+    Ok(Some(creds))
+}
+
+pub fn save_icloud_credentials(app: &AppHandle, creds: &ICloudCredentials) -> Result<(), String> {
+    let path = data_dir(app)?.join("icloud_auth.json");
+    let raw = serde_json::to_string_pretty(creds).map_err(|e| e.to_string())?;
+    fs::write(path, raw).map_err(|e| format!("Write iCloud auth failed: {e}"))
+}
+
+pub fn clear_icloud_credentials(app: &AppHandle) -> Result<(), String> {
+    let path = data_dir(app)?.join("icloud_auth.json");
+    if path.exists() {
+        fs::remove_file(path).map_err(|e| format!("Remove iCloud auth failed: {e}"))?;
     }
     Ok(())
 }

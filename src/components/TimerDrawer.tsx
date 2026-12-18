@@ -79,23 +79,23 @@ export function TimerDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-5"
+      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xl flex items-center justify-center p-5"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl max-h-[86vh] flex flex-col bg-slate-900 border border-slate-700/80 rounded-3xl overflow-hidden shadow-2xl"
+        className="w-full max-w-2xl max-h-[86vh] flex flex-col glass-modal rounded-3xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-white/15">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-2xl bg-amber-500/15 text-amber-400 flex items-center justify-center">
+            <div className="w-9 h-9 rounded-2xl bg-amber-400/20 border border-amber-300/30 text-amber-200 flex items-center justify-center">
               <TimerIcon className="w-5 h-5" />
             </div>
-            <h2 className="text-xl font-bold text-slate-100">Kitchen Timers</h2>
+            <h2 className="text-xl font-bold text-white">Kitchen Timers</h2>
           </div>
           <button
             onClick={onClose}
-            className="p-2.5 rounded-2xl bg-slate-800 text-slate-300 hover:bg-slate-700"
+            className="p-2.5 rounded-2xl glass-pill text-white"
           >
             <X className="w-5 h-5" />
           </button>
@@ -104,7 +104,7 @@ export function TimerDrawer({
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
           {/* Quick Presets */}
           <div>
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+            <div className="text-xs font-semibold uppercase tracking-wider text-white/60 mb-2">
               Quick Start
             </div>
             <div className="flex flex-wrap gap-2">
@@ -112,7 +112,7 @@ export function TimerDrawer({
                 <button
                   key={p.sec}
                   onClick={() => onAddTimer(label.trim() || p.label, p.sec)}
-                  className="px-4 py-2.5 rounded-2xl bg-slate-800 hover:bg-amber-400 hover:text-slate-950 text-slate-100 font-semibold text-sm transition active:scale-95"
+                  className="px-4 py-2.5 rounded-2xl glass-pill hover:bg-amber-400/85 hover:text-slate-950 text-white font-semibold text-sm transition active:scale-95"
                 >
                   + {p.label}
                 </button>
@@ -127,7 +127,7 @@ export function TimerDrawer({
               value={label}
               onChange={(e) => setLabel(e.target.value)}
               placeholder="Label (e.g., Pasta, Oven, Laundry)"
-              className="flex-1 min-w-[160px] px-4 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-slate-100 text-sm"
+              className="flex-1 min-w-[160px] px-4 py-3 rounded-2xl glass-input text-white placeholder:text-white/45 text-sm"
             />
             <input
               type="number"
@@ -135,11 +135,11 @@ export function TimerDrawer({
               max={240}
               value={minutes}
               onChange={(e) => setMinutes(e.target.value)}
-              className="w-24 px-3 py-3 rounded-2xl bg-slate-950 border border-slate-800 text-slate-100 text-sm text-center"
+              className="w-24 px-3 py-3 rounded-2xl glass-input text-white text-sm text-center"
             />
             <button
               onClick={handleCustomAdd}
-              className="inline-flex items-center gap-1.5 px-5 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold text-sm active:scale-95"
+              className="inline-flex items-center gap-1.5 px-5 py-3 rounded-2xl glass-active-amber text-slate-950 font-semibold text-sm active:scale-95 transition"
             >
               <Plus className="w-4 h-4" /> Start
             </button>
@@ -147,7 +147,7 @@ export function TimerDrawer({
 
           {/* Active Timers */}
           {timers.length === 0 ? (
-            <div className="py-10 text-center text-sm text-slate-500">
+            <div className="py-10 text-center text-sm text-white/55">
               No active timers — tap a preset above to start one.
             </div>
           ) : (
@@ -157,20 +157,20 @@ export function TimerDrawer({
                 return (
                   <div
                     key={t.id}
-                    className={`p-4 rounded-2xl border ${
+                    className={`p-4 rounded-2xl ${
                       t.done
-                        ? "bg-amber-500/20 border-amber-400 animate-pulse"
-                        : "bg-slate-950/70 border-slate-800"
+                        ? "bg-amber-400/25 border border-amber-300/60 animate-pulse"
+                        : "glass-card"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="text-sm font-semibold text-slate-200 truncate">
+                        <div className="text-sm font-semibold text-white/85 truncate">
                           {t.label}
                         </div>
                         <div
                           className={`text-3xl font-bold tabular-nums mt-0.5 ${
-                            t.done ? "text-amber-300" : "text-white"
+                            t.done ? "text-amber-200" : "text-white"
                           }`}
                         >
                           {t.done ? "DONE!" : formatCountdown(t.remainingSec)}
@@ -181,7 +181,7 @@ export function TimerDrawer({
                         {!t.done && (
                           <button
                             onClick={() => onToggleTimer(t.id)}
-                            className="p-3 rounded-2xl bg-amber-400 text-slate-950 active:scale-95"
+                            className="p-3 rounded-2xl glass-active-amber text-slate-950 active:scale-95"
                             title={t.running ? "Pause" : "Resume"}
                           >
                             {t.running ? (
@@ -193,20 +193,20 @@ export function TimerDrawer({
                         )}
                         <button
                           onClick={() => onAddMinute(t.id)}
-                          className="px-3 py-2.5 rounded-2xl bg-slate-800 text-slate-200 text-xs font-semibold active:scale-95"
+                          className="px-3 py-2.5 rounded-2xl glass-pill text-white text-xs font-semibold active:scale-95"
                         >
                           +1m
                         </button>
                         <button
                           onClick={() => onResetTimer(t.id)}
-                          className="p-2.5 rounded-2xl bg-slate-800 text-slate-300 active:scale-95"
+                          className="p-2.5 rounded-2xl glass-pill text-white/85 active:scale-95"
                           title="Reset"
                         >
                           <RotateCcw className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => onDeleteTimer(t.id)}
-                          className="p-2.5 rounded-2xl bg-slate-800 text-rose-300 active:scale-95"
+                          className="p-2.5 rounded-2xl glass-pill text-rose-300 active:scale-95"
                           title="Delete"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -214,9 +214,9 @@ export function TimerDrawer({
                       </div>
                     </div>
 
-                    <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden mt-3">
+                    <div className="h-1.5 bg-white/12 rounded-full overflow-hidden mt-3">
                       <div
-                        className="h-full bg-amber-400 transition-all duration-500"
+                        className="h-full bg-amber-300 transition-all duration-500"
                         style={{ width: `${pct}%` }}
                       />
                     </div>

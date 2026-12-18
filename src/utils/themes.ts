@@ -10,6 +10,8 @@ export interface ThemeConfig {
   swatch: string; // CSS gradient for Settings preview pill
   bgStyle: string; // Full-screen background CSS gradient
   topGlow?: string; // Subtle top-edge ambient glow color
+  orbPrimary: string; // Ambient liquid light orb color 1
+  orbSecondary: string; // Ambient liquid light orb color 2
   accentText: string; // Tailwind text color for family subtitle/badge
   ambient: "none" | "snow" | "sparkles" | "leaves" | "sun" | "kites" | "marigold";
 }
@@ -17,11 +19,15 @@ export interface ThemeConfig {
 export const THEMES: Record<ConcreteThemeId, ThemeConfig> = {
   default: {
     id: "default",
-    name: "Default",
-    emoji: "✨",
-    swatch: "linear-gradient(135deg, #0f172a, #1e293b)",
-    bgStyle: "linear-gradient(135deg, #020617 0%, #0f172a 50%, #020617 100%)",
-    accentText: "text-amber-400/90",
+    name: "Liquid Glass",
+    emoji: "🫧",
+    swatch: "linear-gradient(135deg, #0ea5e9 0%, #3b82f6 50%, #6366f1 100%)",
+    bgStyle:
+      "radial-gradient(circle at 14% 16%, rgba(56, 189, 248, 0.32), transparent 44%), radial-gradient(circle at 86% 18%, rgba(139, 92, 246, 0.28), transparent 46%), radial-gradient(circle at 60% 88%, rgba(14, 165, 233, 0.24), transparent 48%), linear-gradient(145deg, #071226 0%, #0d1b36 48%, #091124 100%)",
+    topGlow: "rgba(125, 211, 252, 0.32)",
+    orbPrimary: "rgba(56, 189, 248, 0.34)",
+    orbSecondary: "rgba(167, 139, 250, 0.28)",
+    accentText: "text-sky-300",
     ambient: "none",
   },
   christmas: {
@@ -31,8 +37,10 @@ export const THEMES: Record<ConcreteThemeId, ThemeConfig> = {
     greeting: "Happy Holidays",
     swatch: "linear-gradient(135deg, #15803d 0%, #b91c1c 55%, #f59e0b 100%)",
     bgStyle:
-      "radial-gradient(circle at 12% 18%, rgba(220, 38, 38, 0.34), transparent 46%), radial-gradient(circle at 88% 14%, rgba(251, 191, 36, 0.24), transparent 42%), radial-gradient(circle at 80% 88%, rgba(185, 28, 28, 0.30), transparent 48%), linear-gradient(145deg, #063b2a 0%, #0d2b22 45%, #450a14 100%)",
+      "radial-gradient(circle at 12% 18%, rgba(220, 38, 38, 0.36), transparent 46%), radial-gradient(circle at 88% 14%, rgba(251, 191, 36, 0.26), transparent 42%), radial-gradient(circle at 80% 88%, rgba(185, 28, 28, 0.30), transparent 48%), linear-gradient(145deg, #063b2a 0%, #0d2b22 45%, #450a14 100%)",
     topGlow: "rgba(251, 191, 36, 0.35)",
+    orbPrimary: "rgba(220, 38, 38, 0.30)",
+    orbSecondary: "rgba(16, 185, 129, 0.26)",
     accentText: "text-amber-300",
     ambient: "snow",
   },
@@ -42,8 +50,11 @@ export const THEMES: Record<ConcreteThemeId, ThemeConfig> = {
     emoji: "🪔",
     greeting: "Happy Diwali",
     swatch: "linear-gradient(135deg, #312e81, #92400e)",
-    bgStyle: "linear-gradient(145deg, #1e1b4b 0%, #3b1340 52%, #451a03 100%)",
+    bgStyle:
+      "radial-gradient(circle at 18% 20%, rgba(251, 191, 36, 0.30), transparent 44%), radial-gradient(circle at 84% 78%, rgba(236, 72, 153, 0.26), transparent 46%), linear-gradient(145deg, #1e1b4b 0%, #3b1340 52%, #451a03 100%)",
     topGlow: "rgba(251, 191, 36, 0.34)",
+    orbPrimary: "rgba(251, 191, 36, 0.30)",
+    orbSecondary: "rgba(192, 132, 252, 0.26)",
     accentText: "text-amber-300",
     ambient: "sparkles",
   },
@@ -53,8 +64,11 @@ export const THEMES: Record<ConcreteThemeId, ThemeConfig> = {
     emoji: "🍂",
     greeting: "Happy Fall",
     swatch: "linear-gradient(135deg, #431407, #9a3412)",
-    bgStyle: "linear-gradient(145deg, #1c1008 0%, #33160a 52%, #1f120a 100%)",
-    topGlow: "rgba(249, 115, 22, 0.22)",
+    bgStyle:
+      "radial-gradient(circle at 18% 18%, rgba(249, 115, 22, 0.28), transparent 45%), radial-gradient(circle at 82% 82%, rgba(217, 119, 6, 0.25), transparent 46%), linear-gradient(145deg, #1c1008 0%, #33160a 52%, #1f120a 100%)",
+    topGlow: "rgba(249, 115, 22, 0.25)",
+    orbPrimary: "rgba(249, 115, 22, 0.28)",
+    orbSecondary: "rgba(245, 158, 11, 0.22)",
     accentText: "text-orange-300",
     ambient: "leaves",
   },
@@ -64,8 +78,11 @@ export const THEMES: Record<ConcreteThemeId, ThemeConfig> = {
     emoji: "❄️",
     greeting: "Winter",
     swatch: "linear-gradient(135deg, #0c4a6e, #1e293b)",
-    bgStyle: "linear-gradient(145deg, #071929 0%, #0f2942 50%, #081524 100%)",
-    topGlow: "rgba(56, 189, 248, 0.24)",
+    bgStyle:
+      "radial-gradient(circle at 20% 20%, rgba(56, 189, 248, 0.32), transparent 46%), radial-gradient(circle at 82% 80%, rgba(129, 140, 248, 0.26), transparent 48%), linear-gradient(145deg, #071929 0%, #0f2942 50%, #081524 100%)",
+    topGlow: "rgba(56, 189, 248, 0.28)",
+    orbPrimary: "rgba(56, 189, 248, 0.30)",
+    orbSecondary: "rgba(186, 230, 253, 0.22)",
     accentText: "text-sky-300",
     ambient: "snow",
   },
@@ -75,8 +92,11 @@ export const THEMES: Record<ConcreteThemeId, ThemeConfig> = {
     emoji: "☀️",
     greeting: "Summer",
     swatch: "linear-gradient(135deg, #0f766e, #d97706)",
-    bgStyle: "linear-gradient(145deg, #042f2e 0%, #0c3b47 55%, #2b2109 100%)",
+    bgStyle:
+      "radial-gradient(circle at 85% 15%, rgba(250, 204, 21, 0.30), transparent 44%), radial-gradient(circle at 18% 82%, rgba(20, 184, 166, 0.32), transparent 46%), linear-gradient(145deg, #042f2e 0%, #0c3b47 55%, #2b2109 100%)",
     topGlow: "rgba(250, 204, 21, 0.28)",
+    orbPrimary: "rgba(45, 212, 191, 0.30)",
+    orbSecondary: "rgba(250, 204, 21, 0.26)",
     accentText: "text-yellow-300",
     ambient: "sun",
   },
@@ -86,8 +106,11 @@ export const THEMES: Record<ConcreteThemeId, ThemeConfig> = {
     emoji: "🦃",
     greeting: "Happy Thanksgiving",
     swatch: "linear-gradient(135deg, #78350f, #7c2d12)",
-    bgStyle: "linear-gradient(145deg, #271306 0%, #421c08 50%, #261209 100%)",
+    bgStyle:
+      "radial-gradient(circle at 16% 20%, rgba(245, 158, 11, 0.30), transparent 45%), radial-gradient(circle at 84% 80%, rgba(194, 65, 12, 0.28), transparent 46%), linear-gradient(145deg, #271306 0%, #421c08 50%, #261209 100%)",
     topGlow: "rgba(245, 158, 11, 0.28)",
+    orbPrimary: "rgba(245, 158, 11, 0.28)",
+    orbSecondary: "rgba(234, 88, 12, 0.24)",
     accentText: "text-amber-300",
     ambient: "leaves",
   },
@@ -97,8 +120,11 @@ export const THEMES: Record<ConcreteThemeId, ThemeConfig> = {
     emoji: "🌺",
     greeting: "Happy Dasara",
     swatch: "linear-gradient(135deg, #581c87, #ea580c)",
-    bgStyle: "linear-gradient(145deg, #240d3b 0%, #43143d 52%, #4a1d06 100%)",
+    bgStyle:
+      "radial-gradient(circle at 18% 20%, rgba(251, 146, 60, 0.30), transparent 44%), radial-gradient(circle at 82% 78%, rgba(192, 38, 211, 0.28), transparent 46%), linear-gradient(145deg, #240d3b 0%, #43143d 52%, #4a1d06 100%)",
     topGlow: "rgba(251, 146, 60, 0.32)",
+    orbPrimary: "rgba(251, 146, 60, 0.28)",
+    orbSecondary: "rgba(192, 132, 252, 0.26)",
     accentText: "text-orange-300",
     ambient: "marigold",
   },
@@ -108,8 +134,11 @@ export const THEMES: Record<ConcreteThemeId, ThemeConfig> = {
     emoji: "🪁",
     greeting: "Happy Sankranti",
     swatch: "linear-gradient(135deg, #0369a1, #f59e0b)",
-    bgStyle: "linear-gradient(145deg, #0b2948 0%, #1d3557 48%, #452807 100%)",
+    bgStyle:
+      "radial-gradient(circle at 16% 18%, rgba(56, 189, 248, 0.32), transparent 45%), radial-gradient(circle at 84% 82%, rgba(251, 191, 36, 0.28), transparent 46%), linear-gradient(145deg, #0b2948 0%, #1d3557 48%, #452807 100%)",
     topGlow: "rgba(251, 191, 36, 0.30)",
+    orbPrimary: "rgba(56, 189, 248, 0.30)",
+    orbSecondary: "rgba(251, 191, 36, 0.26)",
     accentText: "text-amber-300",
     ambient: "kites",
   },

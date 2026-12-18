@@ -71,6 +71,20 @@ export interface AssistantReply {
   audioDataUrl?: string | null;
 }
 
+export interface IcalFeed {
+  id: string;
+  name: string;
+  url: string;
+  color: string;
+  enabled: boolean;
+}
+
+export interface IcalFeedPreview {
+  normalizedUrl: string;
+  calendarName?: string | null;
+  upcomingCount: number;
+}
+
 export interface AppSettings {
   familyName: string;
   cityName: string;
@@ -78,6 +92,8 @@ export interface AppSettings {
   longitude: number;
   tempUnit: "fahrenheit" | "celsius";
   enabledCalendarIds: string[];
+  enabledIcloudCalendarIds: string[];
+  icalFeeds: IcalFeed[];
   slideshowIntervalSec: number;
   idleScreensaverMin: number;
   nightDimStart: string;
@@ -96,6 +112,11 @@ export interface AppSettings {
 export interface AuthStatus {
   connected: boolean;
   hasRefreshToken: boolean;
+}
+
+export interface ICloudStatus {
+  connected: boolean;
+  appleId?: string | null;
 }
 
 export interface OAuthStartResult {

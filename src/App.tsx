@@ -29,6 +29,7 @@ import type {
   CachedPhoto,
   CalendarEvent,
   ChoresProgress,
+  ICloudStatus,
   KitchenTimer,
   ThemeId,
   WeatherReport,
@@ -43,6 +44,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   longitude: -87.6298,
   tempUnit: "fahrenheit",
   enabledCalendarIds: [],
+  enabledIcloudCalendarIds: [],
+  icalFeeds: [],
   slideshowIntervalSec: 15,
   idleScreensaverMin: 5,
   nightDimStart: "22:30",
@@ -128,6 +131,10 @@ export function App() {
     connected: false,
     hasRefreshToken: false,
   });
+  const [icloudStatus, setIcloudStatus] = useState<ICloudStatus>({
+    connected: false,
+    appleId: null,
+  });
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [calLoading, setCalLoading] = useState(false);
   const [calError, setCalError] = useState<string | null>(null);
@@ -180,58 +187,77 @@ export function App() {
     return () => window.clearInterval(id);
   }, []);
 
-  const loadAll = useCallback(async (activeSettings: AppSettings, isConnected: boolean) => {
-    setWeatherLoading(true);
-    api
-      .fetchWeather(activeSettings.latitude, activeSettings.longitude, activeSettings.tempUnit)
-      .then(setWeather)
-      .catch(() => {})
-      .finally(() => setWeatherLoading(false));
-
-    api
-      .listCachedPhotos()
-      .then(setPhotos)
-      .catch(() => {});
-
-    api
-      .getChoresProgress()
-      .then(setChoresProgress)
-      .catch(() => {});
-
-    if (isConnected) {
-      setCalLoading(true);
-      setCalError(null);
+  const loadAll = useCallback(
+    async (activeSettings: AppSettings, isConnected: boolean, isIcloudConnected: boolean) => {
+      setWeatherLoading(true);
       api
-        .fetchCalendarEvents(30)
-        .then(setEvents)
-        .catch((e) => setCalError(String(e)))
-        .finally(() => setCalLoading(false));
-    } else {
-      setEvents([]);
-    }
-  }, []);
+        .fetchWeather(activeSettings.latitude, activeSettings.longitude, activeSettings.tempUnit)
+        .then(setWeather)
+        .catch(() => {})
+        .finally(() => setWeatherLoading(false));
+
+      api
+        .listCachedPhotos()
+        .then(setPhotos)
+        .catch(() => {});
+
+      api
+        .getChoresProgress()
+        .then(setChoresProgress)
+        .catch(() => {});
+
+      const hasCalendarSource =
+        isConnected ||
+        isIcloudConnected ||
+        (activeSettings.icalFeeds ?? []).some((f) => f.enabled && f.url.trim().length > 0);
+
+      if (hasCalendarSource) {
+        setCalLoading(true);
+        setCalError(null);
+        api
+          .fetchCalendarEvents(30)
+          .then(setEvents)
+          .catch((e) => setCalError(String(e)))
+          .finally(() => setCalLoading(false));
+      } else {
+        setEvents([]);
+        setCalError(null);
+      }
+    },
+    []
+  );
 
   // Initial load
   useEffect(() => {
     (async () => {
       try {
-        const [loadedSettings, status] = await Promise.all([
+        const [loadedSettings, status, icStatus] = await Promise.all([
           api.getSettings(),
           api.getGoogleAuthStatus(),
+          api.getICloudStatus(),
         ]);
         setSettings(loadedSettings);
         setAuthStatus(status);
-        await loadAll(loadedSettings, status.connected);
+        setIcloudStatus(icStatus);
+        await loadAll(loadedSettings, status.connected, icStatus.connected);
       } catch {
         // Fallback when previewed in plain browser without Tauri runtime
       }
     })();
   }, [loadAll]);
 
+  const hasCalendarSource = useMemo(
+    () =>
+      authStatus.connected ||
+      icloudStatus.connected ||
+      (settings.icalFeeds ?? []).some((f) => f.enabled && f.url.trim().length > 0),
+    [authStatus.connected, icloudStatus.connected, settings.icalFeeds]
+  );
+
   // Periodic background refresh (Calendar every 2 min, Weather every 15 min, plus on window focus)
   useEffect(() => {
     const refreshCal = () => {
-      if (authStatus.connected) {
+      if (hasCalendarSource) {
         api
           .fetchCalendarEvents(30)
           .then(setEvents)
@@ -253,7 +279,7 @@ export function App() {
       window.clearInterval(weatherId);
       window.removeEventListener("focus", refreshCal);
     };
-  }, [authStatus.connected, settings.latitude, settings.longitude, settings.tempUnit]);
+  }, [hasCalendarSource, settings.latitude, settings.longitude, settings.tempUnit]);
 
   // Idle screensaver
   const resetIdleTimer = useCallback(() => {
@@ -320,7 +346,13 @@ export function App() {
   const handleAuthChanged = async () => {
     const st = await api.getGoogleAuthStatus();
     setAuthStatus(st);
-    await loadAll(settings, st.connected);
+    await loadAll(settings, st.connected, icloudStatus.connected);
+  };
+
+  const handleICloudChanged = async () => {
+    const ic = await api.getICloudStatus();
+    setIcloudStatus(ic);
+    await loadAll(settings, authStatus.connected, ic.connected);
   };
 
   const handleToggleChore = async (kidId: string, choreId: string) => {
@@ -654,10 +686,10 @@ export function App() {
               setAssistantAutoVoice(false);
               setShowAssistant(true);
             }}
-            className="inline-flex items-center gap-2 px-3.5 py-3 rounded-2xl bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/40 text-violet-200 font-semibold text-sm active:scale-95 transition"
+            className="inline-flex items-center gap-2 px-3.5 py-3 rounded-2xl glass-active-violet text-violet-100 font-semibold text-sm active:scale-95 transition"
             title={`Say "${settings.wakeWord || "Hey Darvis"}" or tap`}
           >
-            <Sparkles className="w-5 h-5 text-violet-300" />
+            <Sparkles className="w-5 h-5 text-violet-200" />
             <span className="hidden sm:inline">
               {(settings.wakeWord || "Hey Darvis").replace(/^hey\s+/i, "")}
             </span>
@@ -672,12 +704,12 @@ export function App() {
           {/* Live Kitchen Timer Pill / Button */}
           <button
             onClick={() => setShowTimers(true)}
-            className={`inline-flex items-center gap-2 px-3.5 py-3 rounded-2xl border font-semibold text-sm active:scale-95 transition ${
+            className={`inline-flex items-center gap-2 px-3.5 py-3 rounded-2xl font-semibold text-sm active:scale-95 transition ${
               doneTimer
-                ? "bg-amber-400 text-slate-950 border-amber-300 animate-pulse"
+                ? "glass-active-amber text-slate-950 animate-pulse"
                 : soonestTimer
-                ? "bg-amber-500/20 text-amber-300 border-amber-400/50"
-                : "bg-slate-900/90 hover:bg-slate-800 border-slate-800 text-slate-200"
+                ? "glass-pill text-amber-200 border-amber-300/40"
+                : "glass-pill text-slate-100"
             }`}
             title="Kitchen Timers"
           >
@@ -691,32 +723,32 @@ export function App() {
 
           <button
             onClick={() => setFullscreenPhotos(true)}
-            className="p-3 rounded-2xl bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-amber-300 active:scale-95 transition"
+            className="p-3 rounded-2xl glass-pill text-amber-200 active:scale-95 transition"
             title="Fullscreen Photo Frame"
           >
             <ImageIcon className="w-5 h-5" />
           </button>
           <button
             onClick={() => setManualNightDim((prev) => (prev === true ? false : true))}
-            className="p-3 rounded-2xl bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 active:scale-95 transition"
+            className="p-3 rounded-2xl glass-pill text-slate-100 active:scale-95 transition"
             title="Night Dim Mode"
           >
             {nightDimActive ? (
-              <Sun className="w-5 h-5 text-amber-400" />
+              <Sun className="w-5 h-5 text-amber-300" />
             ) : (
               <Moon className="w-5 h-5" />
             )}
           </button>
           <button
-            onClick={() => loadAll(settings, authStatus.connected)}
-            className="p-3 rounded-2xl bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 active:scale-95 transition"
+            onClick={() => loadAll(settings, authStatus.connected, icloudStatus.connected)}
+            className="p-3 rounded-2xl glass-pill text-slate-100 active:scale-95 transition"
             title="Refresh"
           >
             <RefreshCw className={`w-5 h-5 ${calLoading || weatherLoading ? "animate-spin" : ""}`} />
           </button>
           <button
             onClick={() => setShowSettings(true)}
-            className="p-3 rounded-2xl bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-200 active:scale-95 transition"
+            className="p-3 rounded-2xl glass-pill text-slate-100 active:scale-95 transition"
             title="Settings"
           >
             <Settings className="w-5 h-5" />
@@ -733,13 +765,13 @@ export function App() {
       >
         <div className="min-h-0 h-full min-w-0 flex flex-col gap-2.5">
           {/* Compact 3-widget switcher */}
-          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-slate-900/80 border border-slate-800/80 shrink-0">
+          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl glass-panel shrink-0">
             <button
               onClick={() => setLeftTab("calendar")}
               className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-semibold transition ${
                 leftTab === "calendar"
-                  ? "bg-sky-500 text-slate-950 shadow-sm"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "glass-active-sky text-slate-950"
+                  : "text-white/70 hover:text-white"
               }`}
             >
               <CalendarIcon className="w-3.5 h-3.5" />
@@ -749,8 +781,8 @@ export function App() {
               onClick={() => setLeftTab("tasks")}
               className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-semibold transition ${
                 leftTab === "tasks"
-                  ? "bg-emerald-500 text-slate-950 shadow-sm"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "glass-active-emerald text-slate-950"
+                  : "text-white/70 hover:text-white"
               }`}
             >
               <CheckSquare className="w-3.5 h-3.5" />
@@ -760,8 +792,8 @@ export function App() {
               onClick={() => setLeftTab("chores")}
               className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-semibold transition ${
                 leftTab === "chores"
-                  ? "bg-amber-400 text-slate-950 shadow-sm"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "glass-active-amber text-slate-950"
+                  : "text-white/70 hover:text-white"
               }`}
             >
               <Star className="w-3.5 h-3.5" />
@@ -773,7 +805,7 @@ export function App() {
             {leftTab === "calendar" && (
               <CalendarPanel
                 events={events}
-                connected={authStatus.connected}
+                connected={hasCalendarSource}
                 loading={calLoading}
                 error={calError}
                 onOpenSettings={() => setShowSettings(true)}
@@ -820,7 +852,7 @@ export function App() {
         <CalendarPanel
           fullscreen
           events={events}
-          connected={authStatus.connected}
+          connected={hasCalendarSource}
           loading={calLoading}
           error={calError}
           onOpenSettings={() => {
@@ -934,13 +966,15 @@ export function App() {
         <SettingsModal
           settings={settings}
           authStatus={authStatus}
+          icloudStatus={icloudStatus}
           photoCount={photos.length}
           onClose={() => setShowSettings(false)}
           onSaved={(saved) => {
             setSettings(saved);
-            loadAll(saved, authStatus.connected);
+            loadAll(saved, authStatus.connected, icloudStatus.connected);
           }}
           onAuthChanged={handleAuthChanged}
+          onICloudChanged={handleICloudChanged}
           onOpenPhotoPicker={() => {
             setShowSettings(false);
             setShowPicker(true);

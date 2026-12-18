@@ -1,6 +1,8 @@
 mod assistant;
 mod calendar;
 mod google_auth;
+mod ical;
+mod icloud_caldav;
 mod photos;
 mod storage;
 mod tasks;
@@ -70,6 +72,11 @@ pub fn run() {
             calendar::list_google_calendars,
             calendar::fetch_calendar_events,
             calendar::create_calendar_event,
+            calendar::test_ical_feed,
+            icloud_caldav::get_icloud_status,
+            icloud_caldav::connect_icloud,
+            icloud_caldav::disconnect_icloud,
+            icloud_caldav::list_icloud_calendars,
             tasks::list_google_task_lists,
             tasks::fetch_google_tasks,
             tasks::create_google_task,

@@ -86,18 +86,18 @@ export function PhotoPickerModal({ onClose, onImported }: Props) {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-6"
+      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xl flex items-center justify-center p-6"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg bg-slate-900 border border-slate-700/80 rounded-3xl p-6 shadow-2xl"
+        className="w-full max-w-lg glass-modal rounded-3xl p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-xl font-bold text-slate-100">Pick Family Photos</h3>
+          <h3 className="text-xl font-bold text-white">Pick Family Photos</h3>
           <button
             onClick={onClose}
-            className="p-2.5 rounded-2xl bg-slate-800 text-slate-300 hover:bg-slate-700"
+            className="p-2.5 rounded-2xl glass-pill text-white"
           >
             <X className="w-5 h-5" />
           </button>
